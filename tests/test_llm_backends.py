@@ -3,7 +3,15 @@
 import pytest
 
 from regrag.llm import backends
-from regrag.llm.backends import DEFAULT_GEMINI_MODEL, GEMINI_MODEL_ENV, make_client
+from regrag.llm.backends import (
+    DEFAULT_GEMINI_MODEL,
+    DEFAULT_OLLAMA_MODEL,
+    GEMINI_MODEL_ENV,
+    OLLAMA_MODEL_ENV,
+    OLLAMA_URL_ENV,
+    make_client,
+)
+from regrag.llm.ollama import DEFAULT_HOST
 
 
 class FakeGeminiClient:
@@ -11,9 +19,16 @@ class FakeGeminiClient:
         self.model = model
 
 
+class FakeOllamaClient:
+    def __init__(self, model: str, *, host: str) -> None:
+        self.model = model
+        self.host = host
+
+
 @pytest.fixture(autouse=True)
-def fake_gemini(monkeypatch: pytest.MonkeyPatch) -> None:
+def fake_clients(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(backends, "GeminiClient", FakeGeminiClient)
+    monkeypatch.setattr(backends, "OllamaClient", FakeOllamaClient)
 
 
 def test_gemini_model_from_env(monkeypatch: pytest.MonkeyPatch):
@@ -37,9 +52,19 @@ def test_gemini_model_env_is_stripped(monkeypatch: pytest.MonkeyPatch):
     assert make_client("gemini").model == "fake-gemini-x"
 
 
-def test_ollama_not_implemented_yet():
-    with pytest.raises(NotImplementedError, match="gemini"):
-        make_client("ollama")
+def test_ollama_model_and_url_from_env(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setenv(OLLAMA_MODEL_ENV, " fake-qwen-x ")
+    monkeypatch.setenv(OLLAMA_URL_ENV, "http://fake-host:1234")
+    client = make_client("ollama")
+    assert isinstance(client, FakeOllamaClient)
+    assert (client.model, client.host) == ("fake-qwen-x", "http://fake-host:1234")
+
+
+def test_ollama_defaults_when_unset(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.delenv(OLLAMA_MODEL_ENV, raising=False)
+    monkeypatch.setenv(OLLAMA_URL_ENV, "  ")
+    client = make_client("ollama")
+    assert (client.model, client.host) == (DEFAULT_OLLAMA_MODEL, DEFAULT_HOST)
 
 
 def test_unknown_backend_raises():

@@ -1,0 +1,109 @@
+"""Ollama 後端，實作 LLMClient。用標準函式庫打本機 HTTP API，不多裝套件。"""
+
+import json
+import urllib.error
+import urllib.request
+from dataclasses import dataclass
+from typing import Any
+
+DEFAULT_HOST = "http://localhost:11434"
+TIMEOUT_S = 120  # 第一次呼叫要把模型載進 VRAM，比 Gemini 給寬一點
+NUM_CTX = 4096  # 硬體門檻表在 context 4096 下量；prompt 約 2,500 token + 回答 300 token
+_NS = 1e9
+
+
+class OllamaError(RuntimeError):
+    """連不到 Ollama、模型沒 pull、逾時等錯誤。訊息裡附上怎麼修。"""
+
+
+@dataclass(frozen=True)
+class OllamaResult:
+    """一次呼叫的輸出與 Ollama 回報的計時（秒）。硬體實測 scripts/bench_llm.py 會用到。"""
+
+    text: str
+    prompt_tokens: int
+    prompt_eval_s: float  # 讀完 prompt 的時間，約等於首字延遲
+    output_tokens: int
+    eval_s: float
+    load_s: float  # 模型載入時間；模型已在 VRAM 時接近 0
+    total_s: float
+
+    @property
+    def tokens_per_s(self) -> float:
+        return self.output_tokens / self.eval_s if self.eval_s > 0 else 0.0
+
+
+class OllamaClient:
+    """呼叫 Ollama /api/generate。關 thinking、要求 JSON；清理與驗證交給 parsing。"""
+
+    def __init__(self, model: str, *, host: str = DEFAULT_HOST, timeout_s: float = TIMEOUT_S):
+        if not host.startswith(("http://", "https://")):
+            raise ValueError(f"Ollama host 要以 http:// 或 https:// 開頭，收到 {host!r}")
+        self.model = model
+        self._host = host.rstrip("/")
+        self._timeout_s = timeout_s
+
+    def complete(self, prompt: str) -> str:
+        return self.complete_with_stats(prompt).text
+
+    def complete_with_stats(self, prompt: str) -> OllamaResult:
+        data = self._post_generate(prompt)
+        return OllamaResult(
+            text=data.get("response") or "",
+            prompt_tokens=data.get("prompt_eval_count", 0),
+            prompt_eval_s=data.get("prompt_eval_duration", 0) / _NS,
+            output_tokens=data.get("eval_count", 0),
+            eval_s=data.get("eval_duration", 0) / _NS,
+            load_s=data.get("load_duration", 0) / _NS,
+            total_s=data.get("total_duration", 0) / _NS,
+        )
+
+    def _post_generate(self, prompt: str) -> dict[str, Any]:
+        body = {
+            "model": self.model,
+            "prompt": prompt,
+            "stream": False,
+            "think": False,
+            "format": "json",
+            "options": {"num_ctx": NUM_CTX},
+        }
+        request = urllib.request.Request(
+            f"{self._host}/api/generate",
+            data=json.dumps(body).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        raw = self._send(request)
+        try:
+            data = json.loads(raw)
+        except json.JSONDecodeError as e:
+            raise OllamaError(f"Ollama 回的不是 JSON：{raw[:200]!r}") from e
+        if "error" in data:
+            raise OllamaError(f"Ollama 回報錯誤：{data['error']}")
+        return data
+
+    def _send(self, request: urllib.request.Request) -> str:
+        """送出請求並回傳 body 文字；各種失敗都換成附上修法的 OllamaError。"""
+        try:
+            with urllib.request.urlopen(request, timeout=self._timeout_s) as response:
+                return response.read().decode("utf-8")
+        except urllib.error.HTTPError as e:  # 要排在 URLError 前面（它是 URLError 的子類別）
+            message = _error_message(e.read().decode("utf-8", errors="replace"))
+            raise OllamaError(
+                f"Ollama 回 HTTP {e.code}：{message}"
+                f"（模型不存在的話請先執行 ollama pull {self.model}）"
+            ) from e
+        except urllib.error.URLError as e:
+            raise OllamaError(
+                f"連不到 Ollama（{self._host}）：{e.reason}。請確認 Ollama 已啟動"
+            ) from e
+        except TimeoutError as e:
+            raise OllamaError(f"Ollama 回應逾時（超過 {self._timeout_s} 秒）") from e
+
+
+def _error_message(body: str) -> str:
+    """Ollama 的錯誤 body 通常是 {"error": "..."}；不是的話原樣回傳。"""
+    try:
+        return str(json.loads(body)["error"])
+    except (json.JSONDecodeError, KeyError, TypeError):
+        return body.strip()
