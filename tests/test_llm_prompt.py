@@ -48,3 +48,8 @@ def test_prompt_asks_for_json_fields(retrieval: RetrievalResult):
     prompt = build_prompt(retrieval.query, retrieval.hits)
     for field in ('"answer"', '"citations"', '"refused"'):
         assert field in prompt
+
+
+def test_prompt_tells_llm_not_to_write_numbers_in_answer(retrieval: RetrievalResult):
+    prompt = build_prompt(retrieval.query, retrieval.hits)
+    assert "不要寫 [1] 這類編號" in prompt

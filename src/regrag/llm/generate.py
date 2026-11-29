@@ -1,6 +1,7 @@
 """generate：檢索結果 → prompt → LLM → Answer。"""
 
 import logging
+import re
 import time
 
 from regrag.llm.client import LLMClient
@@ -11,6 +12,9 @@ from regrag.schemas import Answer, Chunk, Citation, Hit, RetrievalResult
 logger = logging.getLogger(__name__)
 
 REFUSAL_MESSAGE = "目前收錄的校規中查無相關規定，建議直接洽詢承辦單位。"
+
+# 回答內殘留的 prompt 編號：[3]、[1, 3]、[1，3]、[1、3]
+_MARKER = re.compile(r"\[\s*\d+(?:\s*[,，、]\s*\d+)*\s*\]")
 
 
 def generate(
@@ -50,7 +54,7 @@ def generate(
         raise LLMOutputError("LLM 回答了，但沒有任何合法的引用編號", raw)
     return Answer(
         query=query,
-        answer=output.answer,
+        answer=_replace_markers(output.answer, hits),
         citations=citations,
         refused=False,
         model=llm.model,
@@ -78,6 +82,17 @@ def _resolve_citations(numbers: list[int], hits: list[Hit]) -> list[Citation]:
         logger.warning("LLM 引用了不合法的編號 %s（合法範圍 1–%d），已丟掉", invalid, len(hits))
     valid = dict.fromkeys(n for n in numbers if 1 <= n <= len(hits))
     return [_to_citation(hits[n - 1].chunk) for n in valid]
+
+
+def _replace_markers(text: str, hits: list[Hit]) -> str:
+    """把回答內的 [n] 換成「法規名稱條號」；使用者看不到編號。超出範圍的編號直接刪掉。"""
+
+    def label(match: re.Match[str]) -> str:
+        numbers = (int(n) for n in re.findall(r"\d+", match.group()))
+        chunks = [hits[n - 1].chunk for n in numbers if 1 <= n <= len(hits)]
+        return "、".join(f"{c.doc_title}{c.article_no}" for c in chunks)
+
+    return _MARKER.sub(label, text)
 
 
 def _to_citation(chunk: Chunk) -> Citation:

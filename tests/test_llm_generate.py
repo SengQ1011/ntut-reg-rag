@@ -132,3 +132,25 @@ def test_latency_counts_from_started_at(retrieval: RetrievalResult):
     started_at = time.perf_counter() - 0.5  # 假裝 answer() 在 0.5 秒前就開始了
     ans = generate(retrieval, FakeLLM(reply()), started_at=started_at)
     assert ans.latency_ms >= 500
+
+
+def test_markers_in_answer_replaced_with_article(retrieval: RetrievalResult):
+    # 使用者看不到 prompt 裡的編號，回答內的 [n] 要換成法規名稱與條號
+    ans = generate(retrieval, FakeLLM(reply(answer="依[1]規定應予輔導。", citations="[1]")))
+    assert ans.answer == "依（測試）學則第1條規定應予輔導。"
+
+
+def test_multi_number_marker_replaced(retrieval: RetrievalResult):
+    ans = generate(retrieval, FakeLLM(reply(answer="見[1, 2]。", citations="[1, 2]")))
+    assert ans.answer == "見（測試）學則第1條、（測試）選課辦法第3條。"
+
+
+@pytest.mark.parametrize("answer", ["依[7]規定應予輔導。", "依[0]規定應予輔導。"])
+def test_out_of_range_marker_removed(retrieval: RetrievalResult, answer: str):
+    ans = generate(retrieval, FakeLLM(reply(answer=answer, citations="[1]")))
+    assert ans.answer == "依規定應予輔導。"
+
+
+def test_mixed_marker_keeps_only_valid(retrieval: RetrievalResult):
+    ans = generate(retrieval, FakeLLM(reply(answer="見[2, 9]。", citations="[2]")))
+    assert ans.answer == "見（測試）選課辦法第3條。"
