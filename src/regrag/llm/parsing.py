@@ -1,6 +1,8 @@
 """把 LLM 的原始輸出解析成 LLMOutput。救不回來就丟 LLMOutputError（不可當成拒答）。"""
 
-from pydantic import BaseModel, ConfigDict, ValidationError
+import json
+
+from pydantic import BaseModel, ConfigDict, ValidationError, model_validator
 
 _THINK_END = "</think>"
 
@@ -21,6 +23,13 @@ class LLMOutput(BaseModel):
     answer: str
     citations: list[int]
     refused: bool
+
+    @model_validator(mode="after")
+    def _answer_not_blank(self) -> "LLMOutput":
+        # 拒答時 generate 會換成固定文字，只有真的要回答時才檢查
+        if not self.refused and not self.answer.strip():
+            raise ValueError("沒有拒答，但 answer 是空的")
+        return self
 
 
 def _strip_thinking(raw: str) -> str:
@@ -47,6 +56,11 @@ def parse_llm_output(raw: str) -> LLMOutput:
     if candidate is None:
         raise LLMOutputError("LLM 輸出裡找不到 JSON 物件", raw)
     try:
-        return LLMOutput.model_validate_json(candidate)
+        # strict=False：允許字串內直接出現換行、tab，模型常這樣輸出
+        data = json.loads(candidate, strict=False)
+    except json.JSONDecodeError as e:
+        raise LLMOutputError(f"LLM 輸出不是合法的 JSON：{e.msg}", raw) from e
+    try:
+        return LLMOutput.model_validate(data)
     except ValidationError as e:
         raise LLMOutputError(f"LLM 輸出的 JSON 不符格式：{e.error_count()} 個錯誤", raw) from e

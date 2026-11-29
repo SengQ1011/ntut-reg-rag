@@ -48,3 +48,18 @@ def test_prompt_asks_for_json_fields(retrieval: RetrievalResult):
     prompt = build_prompt(retrieval.query, retrieval.hits)
     for field in ('"answer"', '"citations"', '"refused"'):
         assert field in prompt
+
+
+def test_prompt_tells_llm_not_to_write_numbers_in_answer(retrieval: RetrievalResult):
+    prompt = build_prompt(retrieval.query, retrieval.hits)
+    assert "不要寫 [1] 這類編號" in prompt
+
+
+def test_prompt_includes_chapter_when_present(retrieval: RetrievalResult):
+    # 不同學制的篇有幾乎相同的條文，要靠篇章名讓 LLM 分辨適用哪個學制
+    with_chapter, without_chapter = retrieval.hits
+    assert with_chapter.chunk.chapter is not None
+    assert without_chapter.chunk.chapter is None
+    prompt = build_prompt(retrieval.query, retrieval.hits)
+    assert f"[1] （測試）學則 第1條（篇章：{with_chapter.chunk.chapter}）\n" in prompt
+    assert "[2] （測試）選課辦法 第3條\n" in prompt
