@@ -2,6 +2,8 @@
 
 import csv
 import hashlib
+import http.client
+import io
 import urllib.request
 from datetime import datetime
 from email.message import Message
@@ -151,6 +153,29 @@ def test_record_snapshot_removes_file_when_manifest_fails(tmp_path):
     assert not target.exists()
 
 
+@pytest.mark.parametrize("existing_rows", [0, 1])
+@pytest.mark.parametrize("error", [OSError("disk full"), KeyboardInterrupt()])
+def test_record_snapshot_restores_manifest(tmp_path, monkeypatch, existing_rows, error):
+    manifest = tmp_path / "manifest.csv"
+    if existing_rows:
+        fetch.record_snapshot(tmp_path / "old.pdf", manifest, "fake-a", "main", "u", PDF, NOW, 200)
+    before = manifest.read_bytes() if existing_rows else None
+
+    def append_then_fail(path, row):
+        with open(path, "ab") as f:
+            f.write(b"fake-b,main,")
+        raise error
+
+    monkeypatch.setattr(fetch, "_append_row", append_then_fail)
+    target = tmp_path / "new.pdf"
+
+    with pytest.raises(type(error)):
+        fetch.record_snapshot(target, manifest, "fake-b", "main", "u", PDF, NOW, 200)
+
+    assert not target.exists()
+    assert (manifest.read_bytes() if manifest.exists() else None) == before
+
+
 @pytest.mark.parametrize("error", [OSError("disk full"), KeyboardInterrupt()])
 def test_record_snapshot_removes_partial_file(tmp_path, monkeypatch, error):
     target = tmp_path / "20260102.pdf"
@@ -228,8 +253,18 @@ def test_download_skips_existing_snapshot_without_request(tmp_path):
         _response(body=PDF, content_type="application/octet-stream"),
         _response(status=206),
         OSError("HTTP Error 404"),
+        ValueError("unknown url type"),
+        UnicodeEncodeError("ascii", "修", 0, 1, "ordinal not in range"),
     ],
-    ids=["empty", "html-for-pdf", "wrong-type", "not-200", "request-error"],
+    ids=[
+        "empty",
+        "html-for-pdf",
+        "wrong-type",
+        "not-200",
+        "request-error",
+        "bad-url",
+        "non-ascii-url",
+    ],
 )
 def test_download_rejects_bad_response_and_continues(tmp_path, result):
     rows = [_row("fake-a"), _row("fake-b")]
@@ -240,6 +275,40 @@ def test_download_rejects_bad_response_and_continues(tmp_path, result):
     assert [doc_id for doc_id, _, _ in failures] == ["fake-a"]
     assert not (tmp_path / "raw" / "fake-a").exists()
     assert [r["doc_id"] for r in _read_manifest(tmp_path / "manifest.csv")] == ["fake-b"]
+
+
+def test_download_reports_snapshot_created_during_request(tmp_path):
+    target = tmp_path / "raw" / "fake-a" / "20260102.pdf"
+
+    class Racing(Recorder):
+        def get(self, url):
+            # 模擬另一個程序在請求期間存了同一個快照
+            target.parent.mkdir(parents=True)
+            target.write_bytes(b"other")
+            return super().get(url)
+
+    failures = _run(tmp_path, [_row()], Racing())
+
+    assert [doc_id for doc_id, _, _ in failures] == ["fake-a"]
+    assert target.read_bytes() == b"other"
+    assert not (tmp_path / "manifest.csv").exists()
+
+
+def test_download_uses_one_date_per_target(tmp_path):
+    times = iter([NOW.replace(hour=23, minute=59, second=59), NOW.replace(day=3, hour=0)])
+
+    fetch.download(
+        [_row()],
+        raw_dir=tmp_path / "raw",
+        manifest=tmp_path / "manifest.csv",
+        get=Recorder().get,
+        sleep=lambda seconds: None,
+        now=lambda: next(times),
+    )
+
+    assert [p.name for p in (tmp_path / "raw" / "fake-a").iterdir()] == ["20260102.pdf"]
+    rows = _read_manifest(tmp_path / "manifest.csv")
+    assert [r["fetched_at"][:10] for r in rows] == ["2026-01-02"]
 
 
 def test_download_accepts_html_when_inventory_says_html(tmp_path):
@@ -308,8 +377,10 @@ def test_http_get_returns_status_type_and_body(monkeypatch):
         status = 200
         headers = {"Content-Type": "application/pdf"}
 
-        def read(self):
-            return PDF
+        length = 0
+
+        def read(self, amt):
+            return PDF[:amt]
 
         def __enter__(self):
             return self
@@ -329,6 +400,47 @@ def test_http_get_returns_status_type_and_body(monkeypatch):
 
     assert result == _response()
     assert sent == [("GET", "https://example.invalid/a.pdf", fetch.USER_AGENT)]
+
+
+def _raw_reply(declared_length, body):
+    """用假 socket 組出真的 HTTPResponse。"""
+    head = [
+        "HTTP/1.1 200 OK",
+        "Content-Type: application/pdf",
+        f"Content-Length: {declared_length}",
+        "",
+        "",
+    ]
+    data = "\r\n".join(head).encode() + body
+
+    class FakeSocket:
+        def makefile(self, mode):
+            return io.BytesIO(data)
+
+    reply = http.client.HTTPResponse(FakeSocket())
+    reply.begin()
+    return reply
+
+
+def test_http_get_rejects_truncated_body(monkeypatch):
+    reply = _raw_reply(len(PDF) + 10, PDF)
+    monkeypatch.setattr(fetch.OPENER, "open", lambda request, timeout: reply)
+
+    with pytest.raises(http.client.IncompleteRead):
+        fetch.http_get("https://example.invalid/a.pdf")
+
+
+@pytest.mark.parametrize(("limit", "accepted"), [(len(PDF), True), (len(PDF) - 1, False)])
+def test_http_get_limits_body_size(monkeypatch, limit, accepted):
+    reply = _raw_reply(len(PDF), PDF)
+    monkeypatch.setattr(fetch.OPENER, "open", lambda request, timeout: reply)
+    monkeypatch.setattr(fetch, "MAX_BYTES", limit)
+
+    if accepted:
+        assert fetch.http_get("https://example.invalid/a.pdf").body == PDF
+    else:
+        with pytest.raises(OSError):
+            fetch.http_get("https://example.invalid/a.pdf")
 
 
 def _write_inventory(path, rows):
@@ -361,3 +473,14 @@ def test_main_reads_inventory_and_reports_failures(tmp_path, monkeypatch, status
 
     assert result == exit_code
     assert recorder.urls == [_row("fake-b")["url"]]
+
+
+def test_main_rejects_unknown_only_id_without_traceback(tmp_path, capsys):
+    inventory = tmp_path / "inventory.csv"
+    _write_inventory(inventory, [_row("fake-a")])
+
+    with pytest.raises(SystemExit) as error:
+        fetch.main(["--inventory", str(inventory), "--only", "fake-typo"])
+
+    assert error.value.code == 2
+    assert "fake-typo" in capsys.readouterr().err

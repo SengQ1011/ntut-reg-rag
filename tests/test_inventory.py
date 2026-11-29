@@ -8,6 +8,8 @@ from pathlib import Path
 
 import pytest
 
+from regrag.ingest import fetch
+
 CSV_PATH = Path(__file__).parent.parent / "data" / "inventory.csv"
 FIELDS = (
     "doc_id,title,office,url,format,amended_date,applies_to,"
@@ -52,6 +54,53 @@ def _is_empty_or_date(value: str) -> bool:
     return True
 
 
+def _is_history_url_list(value: str) -> bool:
+    """每一段都要是 https:// 開頭的 ASCII 網址，空欄位合格。"""
+    # 切段方式和 fetch 相同；[!-~] 是不含空白的可見 ASCII 字元
+    urls = [url.strip() for url in value.split(";") if url.strip()]
+    return all(re.fullmatch(r"https://[!-~]+", url) for url in urls)
+
+
+def _unsupported_formats(rows: list[dict]) -> list[tuple[str, str]]:
+    """回傳要下載但下載程式不支援其格式的 (doc_id, format)。"""
+    return [
+        (r["doc_id"], r["format"])
+        for r in rows
+        if r["priority"] in fetch.PRIORITY_ORDER and r["format"] not in fetch.MAIN_EXT
+    ]
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("", True),
+        ("https://example.invalid/a.pdf", True),
+        ("https://example.invalid/a.pdf; https://example.invalid/b.html;", True),
+        ("example.invalid/a.pdf", False),
+        ("http://example.invalid/a.pdf", False),
+        ("https://example.invalid/修正沿革.pdf", False),
+        ("https://example.invalid/a b.pdf", False),
+        ("https://example.invalid/a.pdf; b.pdf", False),
+    ],
+)
+def test_history_url_rule(value, expected):
+    assert _is_history_url_list(value) is expected
+
+
+@pytest.mark.parametrize(
+    ("priority", "fmt", "rejected"),
+    [
+        ("MVP", "docx", True),
+        ("later", "docx", True),
+        ("skip", "docx", False),
+        ("MVP", "html", False),
+    ],
+)
+def test_unsupported_format_rule(priority, fmt, rejected):
+    row = {"doc_id": "fake-a", "priority": priority, "format": fmt}
+    assert _unsupported_formats([row]) == ([("fake-a", fmt)] if rejected else [])
+
+
 def test_columns_in_order(table):
     assert table[0] == FIELDS
 
@@ -92,6 +141,14 @@ def test_url_unique(rows):
 
 def test_format_value(rows):
     assert _bad(rows, "format", {"html", "pdf-text", "pdf-scan", "docx"}.__contains__) == []
+
+
+def test_downloadable_rows_have_supported_format(rows):
+    assert _unsupported_formats(rows) == []
+
+
+def test_history_url(rows):
+    assert _bad(rows, "history_url", _is_history_url_list) == []
 
 
 def test_priority_value(rows):

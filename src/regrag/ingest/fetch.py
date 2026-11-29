@@ -7,6 +7,7 @@ import argparse
 import csv
 import hashlib
 import http.client
+import os
 import time
 import urllib.request
 from collections.abc import Callable
@@ -17,6 +18,8 @@ from pathlib import Path
 TAIPEI = timezone(timedelta(hours=8))
 USER_AGENT = "regulation-inventory/0.1"
 DELAY_SECONDS = 1.1
+# 單一回應的大小上限
+MAX_BYTES = 50 * 1024 * 1024
 MANIFEST_FIELDS = ("doc_id", "kind", "url", "fetched_at", "sha256", "bytes", "http_status")
 # 下載順序，不在表內的 priority 不下載
 PRIORITY_ORDER = {"MVP": 0, "later": 1}
@@ -45,10 +48,16 @@ OPENER = urllib.request.build_opener(NoRedirect)
 
 
 def http_get(url: str) -> Response:
-    """發出一次 GET；非 2xx 丟 OSError，內容不完整丟 HTTPException。"""
+    """發出一次 GET；非 2xx 或超過 MAX_BYTES 丟 OSError，內容不完整丟 HTTPException。"""
     request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
     with OPENER.open(request, timeout=60) as reply:
-        return Response(reply.status, reply.headers.get("Content-Type", ""), reply.read())
+        body = reply.read(MAX_BYTES + 1)
+        if len(body) > MAX_BYTES:
+            raise OSError(f"回應超過 {MAX_BYTES} bytes")
+        # 指定長度的 read 遇到提早斷線不會丟錯，剩餘長度不為 0 表示內容不完整
+        if reply.length:
+            raise http.client.IncompleteRead(body, reply.length)
+        return Response(reply.status, reply.headers.get("Content-Type", ""), body)
 
 
 def detect_ext(content_type: str, body: bytes) -> str | None:
@@ -91,14 +100,24 @@ def record_snapshot(
         "bytes": len(body),
         "http_status": status,
     }
+    size = manifest.stat().st_size if manifest.exists() else None
     try:
         target.write_bytes(body)
         _append_row(manifest, row)
     except BaseException:
         # 殘檔或沒有 manifest 列的快照會讓下次執行誤判為已下載
         target.unlink(missing_ok=True)
+        _restore_manifest(manifest, size)
         raise
     return True
+
+
+def _restore_manifest(manifest: Path, size: int | None) -> None:
+    """把 manifest 還原成寫入前的長度；size 是 None 表示原本不存在。"""
+    if size is None:
+        manifest.unlink(missing_ok=True)
+    elif manifest.stat().st_size > size:
+        os.truncate(manifest, size)
 
 
 def _append_row(manifest: Path, row: dict) -> None:
@@ -149,13 +168,15 @@ def download(
             else:
                 # 沿革檔的類型要看回應才知道
                 allowed = ("pdf", "html")
-            today = now().date()
-            if any(snapshot_path(raw_dir, doc_id, today, e, n).exists() for e in allowed):
+            # 每個目標只取一次時間，跨午夜時檢查和存檔仍是同一個日期
+            fetched_at = now()
+            day = fetched_at.date()
+            if any(snapshot_path(raw_dir, doc_id, day, e, n).exists() for e in allowed):
                 continue
             sleep(DELAY_SECONDS)
             try:
                 response = get(url)
-            except (OSError, http.client.HTTPException) as error:
+            except (OSError, ValueError, http.client.HTTPException) as error:
                 failures.append((doc_id, url, str(error)))
                 continue
             ext = detect_ext(response.content_type, response.body)
@@ -166,9 +187,8 @@ def download(
                 )
                 failures.append((doc_id, url, reason))
                 continue
-            fetched_at = now()
-            record_snapshot(
-                snapshot_path(raw_dir, doc_id, fetched_at.date(), ext, n),
+            saved = record_snapshot(
+                snapshot_path(raw_dir, doc_id, day, ext, n),
                 manifest,
                 doc_id,
                 "main" if n is None else "history",
@@ -177,6 +197,8 @@ def download(
                 fetched_at,
                 response.status,
             )
+            if not saved:
+                failures.append((doc_id, url, "快照已存在，下載內容未儲存"))
     return failures
 
 
@@ -190,7 +212,11 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     with open(args.inventory, encoding="utf-8", newline="") as f:
-        rows = select_rows(list(csv.DictReader(f)), args.only)
+        rows = list(csv.DictReader(f))
+    try:
+        rows = select_rows(rows, args.only)
+    except ValueError as error:
+        parser.error(str(error))
     failures = download(
         rows,
         raw_dir=args.raw,
