@@ -25,6 +25,8 @@ class Chunk(_Contract):
     # "{doc_id}#art{n}"。n 一律用阿拉伯數字，「之一」寫成 -1：
     # 第12條 → "ntut-academic-regulations#art12"
     # 第12-1條、第十二條之一 → "ntut-academic-regulations#art12-1"
+    # 沒有「第N條」的要點以最上層「一、」為單位，同樣用 art
+    # 第三點 → "ntut-leave-guidelines#art3"
     # ④ 標 qrels 時手寫的也是這個 id，兩邊轉法必須一致。
     # "-" 只表示「之N」
     # 項款保留寫法 "{doc_id}#art{n}.p{m}"
@@ -35,8 +37,10 @@ class Chunk(_Contract):
     # 例如 "csie-study-rules-112"
     doc_id: str
     doc_title: str  # 法規全名，照原文。③ 組引用時顯示
-    article_no: str  # 照原文寫法，例如 "第12條"、"第十二條之一"；給人看，機器比對用 chunk_id
-    # 條文內容，不含「第N條」標題。不改字：只允許去頭尾空白、把 PDF 排版換行接起來；
+    # 照原文寫法，例如 "第12條"、"第十二條之一"；給人看，機器比對用 chunk_id
+    # 去掉條號內的空白，要點的「三、」寫成 "第三點"
+    article_no: str
+    # 條文內容，不含「第N條」或「三、」標題。不改字：只允許去頭尾空白、把 PDF 排版換行接起來；
     # 不可改字、全半形轉換、刪標點、刪項款編號。用詞不同要靠 ② 的詞庫解決，不是改資料。
     text: str
     source_url: HttpUrl  # 原文網頁或 PDF 連結。③ 組引用時給使用者點
@@ -48,9 +52,10 @@ class Chunk(_Contract):
     # 這條切自哪一份原始快照，等於 data/manifest.csv 的 sha256。
     # 擷取時間等其他快照資訊用它去 manifest 查。
     raw_sha256: str
-    # 章名照原文，例如 "第三章 成績考核"
-    # 無分章填 null
-    # text 不含章名前綴，由 ②／③ 執行時拼接
+    # 篇名與章名照原文，中間空一格，有篇無章只填篇名
+    # 例如 "第二篇 大學部 第六章 轉學"，無篇章填 null
+    # 同一章名會出現在不同篇，篇名用來分辨學制
+    # text 不含篇章前綴
     chapter: str | None = None
     # 本條引用的其他條的 chunk_id
     # 依出現順序、不重複，沒有引用為 []
