@@ -46,9 +46,11 @@ def test_report_contains_conditions_checks_and_runs():
     assert "| 1 | 成績不及格會怎樣？ | 2512 | 1.25 | 40 | 40.0 | 2.30 | ❌ |" in md
 
 
-def test_verdict_all_pass():
+def test_verdict_all_pass_does_not_pick_model():
+    """報告只說過不過門檻；用哪個模型由 docs/decisions 決定，不然兩份都過時會互相矛盾。"""
     md = render_markdown(META, [_check(True)], [RUN], [SAMPLE])
-    assert "全部通過" in md
+    assert "✅ 門檻全部通過。" in md
+    assert "MVP 的生成用" not in md
 
 
 def test_verdict_failure_suggests_fallback():

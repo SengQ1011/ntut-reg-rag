@@ -66,7 +66,7 @@ def test_main_writes_report_and_returns_0_when_all_pass(script: ModuleType, tmp_
     md = out.read_text(encoding="utf-8")
     assert code == 0
     assert md.startswith("# 硬體實測：fake-qwen")
-    assert "✅ 全部通過" in md
+    assert "✅ 門檻全部通過。" in md
     assert md.count("| ✅ |") == 10  # 每題紀錄 10 列
 
 

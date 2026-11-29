@@ -47,7 +47,7 @@ def _verdict(model: str, checks: Sequence[Check]) -> str:
         return f"❌ 未通過：{'、'.join(failed)}。下一步：{fallback}。"
     if unknown:
         return f"⚠️ 量不到：{'、'.join(unknown)}。其餘項目都通過，補量之後再下結論。"
-    return f"✅ 全部通過，MVP 的生成用 `{model}`。"
+    return "✅ 門檻全部通過。"
 
 
 def _conditions(meta: BenchMeta, runs: Sequence[BenchRun], samples: Sequence[GpuSample]) -> str:

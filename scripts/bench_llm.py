@@ -1,8 +1,8 @@
 """③ 硬體實測：量 kickoff 門檻表，結果寫進 docs/hardware-<模型>.md。
 
 用法（Ollama 要先啟動、模型要先 pull；筆電插電、電源模式設最佳效能）：
-    uv run python scripts/bench_llm.py                    # 預設模型，寫到 docs/hardware-qwen3-4b.md
-    uv run python scripts/bench_llm.py --model qwen3:8b   # 寫到 docs/hardware-qwen3-8b.md
+    uv run python scripts/bench_llm.py                    # 預設模型，寫到 docs/hardware-qwen3-8b.md
+    uv run python scripts/bench_llm.py --model qwen3:4b   # 寫到 docs/hardware-qwen3-4b.md
 """
 
 import argparse

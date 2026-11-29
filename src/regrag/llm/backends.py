@@ -13,8 +13,8 @@ GEMINI_MODEL_ENV = "GEMINI_MODEL"
 DEFAULT_GEMINI_MODEL = "gemini-3.5-flash"
 
 OLLAMA_MODEL_ENV = "OLLAMA_MODEL"
-# 8B 連續負載降頻、未過門檻，照 kickoff 改用 4B（docs/decisions/0002）
-DEFAULT_OLLAMA_MODEL = "qwen3:4b"
+# 乾淨條件下硬體實測七項全過，照 kickoff 用 8B（docs/decisions/0002）
+DEFAULT_OLLAMA_MODEL = "qwen3:8b"
 # 不用 Ollama 自己的 OLLAMA_HOST：那是伺服器綁定位址（常是 0.0.0.0、沒有 http://），
 # 給 client 用會連錯
 OLLAMA_URL_ENV = "OLLAMA_URL"
