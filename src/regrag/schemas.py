@@ -10,7 +10,7 @@
 from datetime import date
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, HttpUrl, model_validator
+from pydantic import BaseModel, ConfigDict, Field, HttpUrl, model_validator
 
 
 class _Contract(BaseModel):
@@ -23,10 +23,17 @@ class Chunk(_Contract):
     """① 產出，一條條文 = 一個 chunk。附表、附件 MVP 不收。"""
 
     # "{doc_id}#art{n}"。n 一律用阿拉伯數字，「之一」寫成 -1：
-    # 第12條 → "ntut-xueze#art12"；第12-1條、第十二條之一 → "ntut-xueze#art12-1"
+    # 第12條 → "ntut-academic-regulations#art12"
+    # 第12-1條、第十二條之一 → "ntut-academic-regulations#art12-1"
     # ④ 標 qrels 時手寫的也是這個 id，兩邊轉法必須一致。
+    # "-" 只表示「之N」
+    # 項款保留寫法 "{doc_id}#art{n}.p{m}"
+    # 例如 "ntut-academic-regulations#art12.p2" 是第12條第2項
     chunk_id: str
-    doc_id: str  # 法規代碼，對應 data/manifest.csv 的 doc_id
+    # 法規代碼用英文命名，對應 data/manifest.csv
+    # 同法規多版本用不同 doc_id，chunk_id 才不重複
+    # 例如 "csie-study-rules-112"
+    doc_id: str
     doc_title: str  # 法規全名，照原文。③ 組引用時顯示
     article_no: str  # 照原文寫法，例如 "第12條"、"第十二條之一"；給人看，機器比對用 chunk_id
     # 條文內容，不含「第N條」標題。不改字：只允許去頭尾空白、把 PDF 排版換行接起來；
@@ -41,6 +48,13 @@ class Chunk(_Contract):
     # 這條切自哪一份原始快照，等於 data/manifest.csv 的 sha256。
     # 擷取時間等其他快照資訊用它去 manifest 查。
     raw_sha256: str
+    # 章名照原文，例如 "第三章 成績考核"
+    # 無分章填 null
+    # text 不含章名前綴，由 ②／③ 執行時拼接
+    chapter: str | None = None
+    # 本條引用的其他條的 chunk_id
+    # 依出現順序、不重複，沒有引用為 []
+    refs: list[str] = Field(default_factory=list)
 
 
 class Hit(_Contract):
