@@ -4,19 +4,27 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from google.genai import types
 
 from regrag.llm import gemini
 from regrag.llm.gemini import GeminiClient
+from regrag.llm.parsing import LLMOutputError
 
 
 class FakeModels:
-    def __init__(self, text: str | None) -> None:
+    def __init__(self, text: str | None, finish_reason: types.FinishReason | None) -> None:
         self.text = text
+        self.finish_reason = finish_reason
         self.calls: list[dict[str, Any]] = []
 
     def generate_content(self, **kwargs: Any) -> SimpleNamespace:
         self.calls.append(kwargs)
-        return SimpleNamespace(text=self.text)
+        candidates = (
+            []
+            if self.finish_reason is None
+            else [SimpleNamespace(finish_reason=self.finish_reason)]
+        )
+        return SimpleNamespace(text=self.text, candidates=candidates)
 
 
 class FakeGenaiClient:
@@ -24,10 +32,11 @@ class FakeGenaiClient:
 
     instances: list["FakeGenaiClient"] = []
     reply: str | None = '{"answer": "可以。", "citations": [1], "refused": false}'
+    finish_reason: types.FinishReason | None = types.FinishReason.STOP
 
     def __init__(self, **kwargs: Any) -> None:
         self.kwargs = kwargs
-        self.models = FakeModels(FakeGenaiClient.reply)
+        self.models = FakeModels(FakeGenaiClient.reply, FakeGenaiClient.finish_reason)
         FakeGenaiClient.instances.append(self)
 
 
@@ -35,6 +44,7 @@ class FakeGenaiClient:
 def fake_sdk(monkeypatch: pytest.MonkeyPatch) -> type[FakeGenaiClient]:
     FakeGenaiClient.instances = []
     FakeGenaiClient.reply = '{"answer": "可以。", "citations": [1], "refused": false}'
+    FakeGenaiClient.finish_reason = types.FinishReason.STOP
     monkeypatch.setattr(gemini.genai, "Client", FakeGenaiClient)
     return FakeGenaiClient
 
@@ -82,4 +92,19 @@ def test_complete_requests_json_output(fake_sdk: type[FakeGenaiClient]):
 
 def test_empty_response_returns_empty_string(fake_sdk: type[FakeGenaiClient]):
     fake_sdk.reply = None  # SDK 被安全過濾擋下時 text 是 None
+    assert GeminiClient(model="fake-gemini").complete("p") == ""
+
+
+def test_truncated_output_raises_with_raw(fake_sdk: type[FakeGenaiClient]):
+    fake_sdk.reply = '{"answer": "依學則'
+    fake_sdk.finish_reason = types.FinishReason.MAX_TOKENS
+    with pytest.raises(LLMOutputError, match="截斷") as exc_info:
+        GeminiClient(model="fake-gemini").complete("p")
+    assert exc_info.value.raw == '{"answer": "依學則'
+
+
+def test_no_candidates_returns_text(fake_sdk: type[FakeGenaiClient]):
+    # 被安全過濾擋下時可能沒有 candidates；交給 parsing 處理空字串
+    fake_sdk.reply = None
+    fake_sdk.finish_reason = None
     assert GeminiClient(model="fake-gemini").complete("p") == ""

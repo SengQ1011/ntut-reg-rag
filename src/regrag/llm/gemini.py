@@ -3,6 +3,8 @@
 from google import genai
 from google.genai import types
 
+from regrag.llm.parsing import LLMOutputError
+
 TIMEOUT_MS = 60_000  # SDK 預設不逾時，不設的話卡住就永遠不回來
 
 
@@ -30,5 +32,13 @@ class GeminiClient:
             contents=prompt,
             config=types.GenerateContentConfig(response_mime_type="application/json"),
         )
+        text = response.text or ""
+        if _truncated(response):
+            raise LLMOutputError("Gemini 輸出碰到長度上限被截斷", text)
         # 空回應（例如被安全過濾擋下）交給 parsing 丟 LLMOutputError，不會被當成拒答
-        return response.text or ""
+        return text
+
+
+def _truncated(response: types.GenerateContentResponse) -> bool:
+    candidates = response.candidates or []
+    return bool(candidates) and candidates[0].finish_reason == types.FinishReason.MAX_TOKENS

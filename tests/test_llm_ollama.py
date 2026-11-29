@@ -10,6 +10,7 @@ import pytest
 
 from regrag.llm import ollama
 from regrag.llm.ollama import OllamaClient, OllamaError
+from regrag.llm.parsing import LLMOutputError
 
 OK_BODY = {
     "response": '{"answer": "可以。", "citations": [1], "refused": false}',
@@ -19,6 +20,7 @@ OK_BODY = {
     "eval_duration": 10_000_000_000,
     "total_duration": 12_000_000_000,
     "load_duration": 400_000_000,
+    "done_reason": "stop",
 }
 
 
@@ -189,3 +191,16 @@ def test_server_version(fake_urlopen: FakeUrlopen):
     fake_urlopen.body = {"version": "0.0.0-fake"}
     assert OllamaClient(model="fake-qwen").server_version() == "0.0.0-fake"
     assert fake_urlopen.requests[0].full_url.endswith("/api/version")
+
+
+def test_done_reason_recorded(fake_urlopen: FakeUrlopen):
+    fake_urlopen.body["done_reason"] = "length"
+    assert OllamaClient(model="fake-qwen").complete_with_stats("p").done_reason == "length"
+
+
+def test_truncated_output_raises_with_raw(fake_urlopen: FakeUrlopen):
+    # 輸出到長度上限被截斷：裡面可能只是思考到一半的草稿 JSON，不能當答案
+    fake_urlopen.body["done_reason"] = "length"
+    with pytest.raises(LLMOutputError, match="截斷") as exc_info:
+        OllamaClient(model="fake-qwen").complete("p")
+    assert exc_info.value.raw == OK_BODY["response"]

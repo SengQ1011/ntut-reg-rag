@@ -6,6 +6,8 @@ import urllib.request
 from dataclasses import dataclass
 from typing import Any
 
+from regrag.llm.parsing import LLMOutputError
+
 DEFAULT_HOST = "http://localhost:11434"
 TIMEOUT_S = 120  # 第一次呼叫要把模型載進 VRAM，比 Gemini 給寬一點
 NUM_CTX = 4096  # 硬體門檻表在 context 4096 下量；prompt 約 2,500 token + 回答 300 token
@@ -27,6 +29,8 @@ class OllamaResult:
     eval_s: float
     load_s: float  # 模型載入時間；模型已在 VRAM 時接近 0
     total_s: float
+    # "stop" 正常結束；"length" 代表碰到長度上限被截斷。舊版 Ollama 沒這欄就是 ""
+    done_reason: str = ""
 
     @property
     def tokens_per_s(self) -> float:
@@ -58,7 +62,11 @@ class OllamaClient:
         self._timeout_s = timeout_s
 
     def complete(self, prompt: str) -> str:
-        return self.complete_with_stats(prompt).text
+        """被截斷的輸出可能是思考到一半的草稿 JSON，不能當答案，丟 LLMOutputError。"""
+        result = self.complete_with_stats(prompt)
+        if result.done_reason == "length":
+            raise LLMOutputError("Ollama 輸出碰到長度上限被截斷", result.text)
+        return result.text
 
     def complete_with_stats(self, prompt: str) -> OllamaResult:
         data = self._post_generate(prompt)
@@ -70,6 +78,7 @@ class OllamaClient:
             eval_s=data.get("eval_duration", 0) / _NS,
             load_s=data.get("load_duration", 0) / _NS,
             total_s=data.get("total_duration", 0) / _NS,
+            done_reason=data.get("done_reason", ""),
         )
 
     def loaded_models(self) -> list[LoadedModel]:
