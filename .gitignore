@@ -6,3 +6,5 @@ __pycache__/
 .env
 # 建好的索引可重建，不進 repo
 index/
+# 腳本下載與抽出的暫存檔
+.cache/
