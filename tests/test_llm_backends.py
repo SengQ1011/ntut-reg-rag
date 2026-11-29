@@ -60,6 +60,11 @@ def test_ollama_model_and_url_from_env(monkeypatch: pytest.MonkeyPatch):
     assert (client.model, client.host) == ("fake-qwen-x", "http://fake-host:1234")
 
 
+def test_default_ollama_model_is_4b():
+    # docs/decisions/0002：8B 連續負載未過門檻，照 kickoff 改用 4B
+    assert DEFAULT_OLLAMA_MODEL == "qwen3:4b"
+
+
 def test_ollama_defaults_when_unset(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.delenv(OLLAMA_MODEL_ENV, raising=False)
     monkeypatch.setenv(OLLAMA_URL_ENV, "  ")
