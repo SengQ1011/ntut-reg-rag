@@ -46,6 +46,8 @@ def fake_sdk(monkeypatch: pytest.MonkeyPatch) -> type[FakeGenaiClient]:
     FakeGenaiClient.reply = '{"answer": "可以。", "citations": [1], "refused": false}'
     FakeGenaiClient.finish_reason = types.FinishReason.STOP
     monkeypatch.setattr(gemini.genai, "Client", FakeGenaiClient)
+    monkeypatch.setenv("GEMINI_API_KEY", "fake-env-key")
+    monkeypatch.delenv("GOOGLE_API_KEY", raising=False)
     return FakeGenaiClient
 
 
@@ -53,9 +55,36 @@ def test_model_name_kept(fake_sdk: type[FakeGenaiClient]):
     assert GeminiClient(model="fake-gemini").model == "fake-gemini"
 
 
-def test_no_api_key_lets_sdk_read_env(fake_sdk: type[FakeGenaiClient]):
+def test_no_api_key_reads_gemini_env(fake_sdk: type[FakeGenaiClient]):
     GeminiClient(model="fake-gemini")
-    assert fake_sdk.instances[0].kwargs["api_key"] is None
+    assert fake_sdk.instances[0].kwargs["api_key"] == "fake-env-key"
+
+
+def test_google_api_key_env_is_ignored(
+    fake_sdk: type[FakeGenaiClient], monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setenv("GOOGLE_API_KEY", "fake-google-key")
+    GeminiClient(model="fake-gemini")
+    assert fake_sdk.instances[0].kwargs["api_key"] == "fake-env-key"
+
+
+@pytest.mark.parametrize("value", [None, "", "  \n"])
+def test_missing_gemini_env_raises_with_env_file_hint(
+    fake_sdk: type[FakeGenaiClient], monkeypatch: pytest.MonkeyPatch, value: str | None
+):
+    if value is None:
+        monkeypatch.delenv("GEMINI_API_KEY")
+    else:
+        monkeypatch.setenv("GEMINI_API_KEY", value)
+    monkeypatch.setenv("GOOGLE_API_KEY", "fake-google-key")  # 有設也不拿來用
+    with pytest.raises(ValueError, match="--env-file .env"):
+        GeminiClient(model="fake-gemini")
+    assert fake_sdk.instances == []
+
+
+def test_vertexai_disabled_explicitly(fake_sdk: type[FakeGenaiClient]):
+    GeminiClient(model="fake-gemini")
+    assert fake_sdk.instances[0].kwargs["vertexai"] is False
 
 
 def test_explicit_api_key_passed_stripped(fake_sdk: type[FakeGenaiClient]):
