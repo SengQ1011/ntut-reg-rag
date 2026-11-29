@@ -1,0 +1,4 @@
+# 快照的位元組要和 manifest 的 sha256 一致，不做換行轉換
+data/raw/** binary
+# 下載程式以 LF 附加列
+data/manifest.csv text eol=lf
