@@ -54,3 +54,23 @@ def test_unparseable_raises_with_raw(raw: str):
     with pytest.raises(LLMOutputError) as exc_info:
         parse_llm_output(raw)
     assert exc_info.value.raw == raw
+
+
+def test_raw_newline_and_tab_inside_answer():
+    # 模型常在字串裡直接換行或放 tab，嚴格 JSON 不允許，但內容是好的，要救回來
+    raw = '{"answer": "第一段。\n第二段：\t應予輔導。", "citations": [1], "refused": false}'
+    out = parse_llm_output(raw)
+    assert out.answer == "第一段。\n第二段：\t應予輔導。"
+
+
+@pytest.mark.parametrize("answer", ["", "   ", "\n\t"])
+def test_blank_answer_raises(answer: str):
+    raw = f'{{"answer": "{answer}", "citations": [1], "refused": false}}'
+    with pytest.raises(LLMOutputError):
+        parse_llm_output(raw)
+
+
+def test_blank_answer_allowed_when_refused():
+    # 拒答時 generate 會換成固定的拒答文字，空的 answer 不算格式錯
+    out = parse_llm_output('{"answer": "", "citations": [], "refused": true}')
+    assert out.refused is True
