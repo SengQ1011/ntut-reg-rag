@@ -33,6 +33,20 @@ DEFAULT_INDEX_DIR = "index"
 
 Tokenizer = Callable[[str], list[str]]
 QueryExpander = Callable[[str], str]
+# 從 Chunk 取出要建索引的文字。只影響索引，不改 Chunk 本身
+DocText = Callable[[Chunk], str]
+
+
+def text_only(chunk: Chunk) -> str:
+    return chunk.text
+
+
+def chapter_and_text(chunk: Chunk) -> str:
+    """篇章名 ＋ 條文。學則裡同一段條文會出現在不同篇（大學部、進修部、研究所…），
+    內容一字不差；加上篇章名，查詢提到學制時才分得出來。沒有篇章就只有條文。
+    """
+    return f"{chunk.chapter} {chunk.text}" if chunk.chapter else chunk.text
+
 
 # ---- 斷詞 ----
 
@@ -132,7 +146,9 @@ def top_k(scores: dict[int, float], k: int) -> list[tuple[int, float]]:
 
 
 class BM25Retriever:
-    """用同一份 chunks 建索引並帶出 Hit.chunk，保證兩者版本一致。索引只用 chunk.text。"""
+    """用同一份 chunks 建索引並帶出 Hit.chunk，保證兩者版本一致。
+    索引內容由 doc_text 決定（預設只用 chunk.text）；doc_title 一律不進索引。
+    """
 
     def __init__(
         self,
@@ -142,8 +158,10 @@ class BM25Retriever:
         b: float = B,
         query_expander: QueryExpander | None = None,
         index: InvertedIndex | None = None,
+        doc_text: DocText = text_only,
     ) -> None:
         """query_expander：查詢斷詞前先改寫（例如口語詞擴展），只作用在查詢端。
+        doc_text：每條 chunk 拿哪些文字建索引，預設只用條文內容。
         index：已用同一個 tokenizer 對同一份 chunks 建好的索引（從檔案載入時用），
         沒給就現場建。
         """
@@ -155,8 +173,9 @@ class BM25Retriever:
         self.k1 = k1
         self.b = b
         self.query_expander = query_expander
+        self.doc_text = doc_text
         if index is None:
-            index = build_index([tokenizer(c.text) for c in self.chunks])
+            index = build_index([tokenizer(doc_text(c)) for c in self.chunks])
         elif index.n_docs != len(self.chunks):
             raise ValueError("索引的文件數和 chunks 不一致")
         self.index = index

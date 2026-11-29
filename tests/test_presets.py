@@ -80,3 +80,36 @@ def test_default_search_uses_bm25_preset(monkeypatch, tmp_path):
         assert result.retriever == "bm25"
     finally:
         bm25.set_retriever(None)
+
+
+# ---- 篇章名（chapter）進索引 ----
+
+
+def test_chapter_and_text(chunks):
+    with_chapter, without = chunks  # fixtures：第一條有 chapter、第二條沒有
+    assert bm25.chapter_and_text(with_chapter) == f"{with_chapter.chapter} {with_chapter.text}"
+    assert bm25.chapter_and_text(without) == without.text
+
+
+def test_bm25_preset_indexes_chapter_baseline_does_not(chunks):
+    # 「總則」只出現在 fake-xueze#art1 的 chapter，不在任何條文內容
+    assert all("總則" not in c.text for c in chunks)
+    hits = presets.build("bm25", chunks).search("總則", k=5).hits
+    assert [h.chunk_id for h in hits] == ["fake-xueze#art1"]
+    assert presets.build("baseline", chunks).search("總則", k=5).hits == []
+
+
+def test_chapter_not_written_into_chunk(chunks):
+    before = [c.model_dump() for c in chunks]
+    hit = presets.build("bm25", chunks).search("總則", k=1).hits[0]
+    assert hit.chunk.text == chunks[0].text  # Hit 帶出的仍是原本的條文，沒有篇章前綴
+    assert [c.model_dump() for c in chunks] == before
+
+
+def test_chapter_change_invalidates_index(chunks, tmp_path):
+    presets.save_index(presets.build("bm25", chunks), "bm25", tmp_path)
+    renamed = [chunks[0].model_copy(update={"chapter": "第二章 改名"}), chunks[1]]
+    assert presets.load_index("bm25", renamed, tmp_path) is None
+    # baseline 不看 chapter，篇章改名不影響它的索引
+    presets.save_index(presets.build("baseline", chunks), "baseline", tmp_path)
+    assert presets.load_index("baseline", renamed, tmp_path) is not None
