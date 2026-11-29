@@ -1,6 +1,6 @@
 """介面合約。四個模組之間只透過這裡的型別互傳資料。
 
-改動這個檔案要開 PR，四位組員都 review 過才能 merge。
+改動這個檔案要開 PR，PR 說明列出影響哪些模組，至少一位受影響模組的負責人 approve 才能 merge。
 
 時間欄位的約定：
 - 所有 latency_ms 都是牆鐘時間（time.perf_counter() 前後相減 × 1000），單位毫秒。
@@ -29,8 +29,9 @@ class Chunk(_Contract):
     # 第三點 → "ntut-leave-guidelines#art3"
     # ④ 標 qrels 時手寫的也是這個 id，兩邊轉法必須一致。
     # "-" 只表示「之N」
-    # 項款保留寫法 "{doc_id}#art{n}.p{m}"
+    # "{doc_id}#art{n}.p{m}" 預留給之後切項款用
     # 例如 "ntut-academic-regulations#art12.p2" 是第12條第2項
+    # MVP 不產生 .p，第2項併在 #art12 裡
     chunk_id: str
     # 法規代碼用英文命名，對應 data/manifest.csv
     # 同法規多版本用不同 doc_id，chunk_id 才不重複
@@ -59,6 +60,8 @@ class Chunk(_Contract):
     chapter: str | None = None
     # 本條引用的其他條的 chunk_id
     # 依出現順序、不重複，沒有引用為 []
+    # 只放有收錄的條文，未收錄的不放
+    # 引用到項款時填所屬的條，第12條第2項填 #art12
     refs: list[str] = Field(default_factory=list)
 
 
