@@ -1,6 +1,7 @@
 """Ollama 後端，實作 LLMClient。用標準函式庫打本機 HTTP API，不多裝套件。"""
 
 import json
+import re
 import urllib.error
 import urllib.request
 from dataclasses import dataclass
@@ -16,6 +17,20 @@ _NS = 1e9
 
 class OllamaError(RuntimeError):
     """連不到 Ollama、模型沒 pull、逾時等錯誤。訊息裡附上怎麼修。"""
+
+
+class OllamaContextOverflowError(OllamaError):
+    """prompt 超過 num_ctx。Ollama 預設會默默截掉 prompt 前段（連回答規則一起），所以請求一律帶
+    truncate=false，讓它改成報錯。prompt_tokens 是 Ollama 回報的實際長度，讀不到時為 None。"""
+
+    def __init__(self, message: str, prompt_tokens: int | None) -> None:
+        super().__init__(message)
+        self.prompt_tokens = prompt_tokens
+
+
+# Ollama 0.40 的訊息：request (5707 tokens) exceeds the available context size (4096 tokens), ...
+_OVERFLOW_RE = re.compile(r"exceeds the available context size")
+_REQUEST_TOKENS_RE = re.compile(r"request \((\d+) tokens\)")
 
 
 @dataclass(frozen=True)
@@ -104,6 +119,7 @@ class OllamaClient:
             "stream": False,
             "think": False,
             "format": "json",
+            "truncate": False,  # 超過 num_ctx 時報錯，不要默默截掉 prompt 前段
             "options": {"num_ctx": NUM_CTX},
         }
         return self._request_json("/api/generate", body)
@@ -132,6 +148,8 @@ class OllamaClient:
                 return response.read().decode("utf-8")
         except urllib.error.HTTPError as e:  # 要排在 URLError 前面（它是 URLError 的子類別）
             message = _error_message(e.read().decode("utf-8", errors="replace"))
+            if _OVERFLOW_RE.search(message):
+                raise _overflow_error(message) from e
             raise OllamaError(
                 f"Ollama 回 HTTP {e.code}：{message}"
                 f"（模型不存在的話請先執行 ollama pull {self.model}）"
@@ -142,6 +160,17 @@ class OllamaClient:
             ) from e
         except TimeoutError as e:
             raise OllamaError(f"Ollama 回應逾時（超過 {self._timeout_s} 秒）") from e
+
+
+def _overflow_error(message: str) -> OllamaContextOverflowError:
+    match = _REQUEST_TOKENS_RE.search(message)
+    tokens = int(match.group(1)) if match else None
+    size = f"（{tokens} token）" if tokens is not None else ""
+    return OllamaContextOverflowError(
+        f"prompt{size}超過 num_ctx {NUM_CTX}，Ollama 拒絕處理（{message}）。"
+        "請減少檢索筆數 k，或檢查是否有過長的條文",
+        tokens,
+    )
 
 
 def _error_message(body: str) -> str:

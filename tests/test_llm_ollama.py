@@ -9,7 +9,7 @@ from typing import Any
 import pytest
 
 from regrag.llm import ollama
-from regrag.llm.ollama import OllamaClient, OllamaError
+from regrag.llm.ollama import OllamaClient, OllamaContextOverflowError, OllamaError
 from regrag.llm.parsing import LLMOutputError
 
 OK_BODY = {
@@ -85,6 +85,7 @@ def test_request_body(fake_urlopen: FakeUrlopen):
     assert body["stream"] is False
     assert body["think"] is False  # 門檻表規定關 thinking mode
     assert body["format"] == "json"
+    assert body["truncate"] is False  # 超長要報錯，不可默默截掉 prompt 前段
     assert body["options"]["num_ctx"] == ollama.NUM_CTX
 
 
@@ -136,6 +137,35 @@ def test_http_error_includes_server_message(fake_urlopen: FakeUrlopen):
     fake_urlopen.raises = _http_error(404, b'{"error": "model \\"fake-qwen\\" not found"}')
     with pytest.raises(OllamaError, match="404.*not found.*ollama pull fake-qwen"):
         OllamaClient(model="fake-qwen").complete("p")
+
+
+def test_context_overflow_raises_with_prompt_tokens(fake_urlopen: FakeUrlopen):
+    # Ollama 0.40 帶 truncate=false 時的實際回應
+    fake_urlopen.raises = _http_error(
+        400,
+        b'{"error":"request (5707 tokens) exceeds the available context size (4096 tokens),'
+        b' try increasing it"}',
+    )
+    with pytest.raises(OllamaContextOverflowError, match="5707 token.*num_ctx 4096") as exc_info:
+        OllamaClient(model="fake-qwen").complete("p")
+    assert exc_info.value.prompt_tokens == 5707
+    assert isinstance(exc_info.value, OllamaError)  # 呼叫端只接 OllamaError 也接得到
+
+
+def test_context_overflow_without_token_count(fake_urlopen: FakeUrlopen):
+    fake_urlopen.raises = _http_error(
+        400, b'{"error":"request exceeds the available context size, try increasing it"}'
+    )
+    with pytest.raises(OllamaContextOverflowError) as exc_info:
+        OllamaClient(model="fake-qwen").complete_with_stats("p")
+    assert exc_info.value.prompt_tokens is None
+
+
+def test_other_400_is_plain_ollama_error(fake_urlopen: FakeUrlopen):
+    fake_urlopen.raises = _http_error(400, b'{"error":"invalid format"}')
+    with pytest.raises(OllamaError) as exc_info:
+        OllamaClient(model="fake-qwen").complete("p")
+    assert not isinstance(exc_info.value, OllamaContextOverflowError)
 
 
 def test_http_error_with_non_json_body(fake_urlopen: FakeUrlopen):
