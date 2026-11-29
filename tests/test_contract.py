@@ -18,6 +18,25 @@ def test_fixture_chunks_validate():
     assert all(c.doc_id.startswith("fake-") for c in chunks)
 
 
+def test_chunk_new_fields_default():
+    """省略 chapter、refs 的資料仍可通過驗證。"""
+    data = json.loads((FIX / "chunks.jsonl").read_text(encoding="utf-8").splitlines()[0])
+    data.pop("chapter", None)
+    data.pop("refs", None)
+    chunk = Chunk.model_validate(data)
+    assert chunk.chapter is None
+    assert chunk.refs == []
+
+
+def test_fixture_chapter_and_refs():
+    chunks = load_chunks(FIX / "chunks.jsonl")
+    chunk_ids = {c.chunk_id for c in chunks}
+    # 至少一筆有值，避免測試空過
+    assert any(c.chapter for c in chunks)
+    assert any(c.refs for c in chunks)
+    assert all(ref in chunk_ids for c in chunks for ref in c.refs)
+
+
 def test_chunk_id_format():
     for c in load_chunks(FIX / "chunks.jsonl"):
         assert c.chunk_id.startswith(f"{c.doc_id}#art")
