@@ -42,7 +42,7 @@ _PART_CHAPTER_RE = re.compile(
 )
 
 _DELETED_RE = re.compile(r"[（(]\s*刪\s*除\s*[)）]。?")
-_BODY_END_RE = re.compile(r"修\s*[正訂]\s*時\s*亦\s*同\s*。")
+BODY_END_RE = re.compile(r"修\s*[正訂]\s*時\s*亦\s*同\s*。")
 
 
 @dataclass(frozen=True)
@@ -184,7 +184,7 @@ def _find_body_end(
     first_cand_line = cand_indices[0]
     issues: list[str] = []
 
-    for match in _BODY_END_RE.finditer(full_text):
+    for match in BODY_END_RE.finditer(full_text):
         end_pos = match.end()
         end_line = bisect_right(line_starts, end_pos - 1) - 1
         if end_line < first_cand_line:
