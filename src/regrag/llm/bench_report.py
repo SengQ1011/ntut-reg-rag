@@ -1,4 +1,4 @@
-"""把硬體實測結果寫成 Markdown（docs/hardware.md）。"""
+"""把硬體實測結果寫成 Markdown（docs/hardware-<模型>.md）。"""
 
 from collections.abc import Sequence
 from statistics import mean
@@ -21,7 +21,7 @@ def render_markdown(
         "## 測試條件\n\n" + _conditions(meta, runs, samples),
         "## 門檻對照\n\n" + _checks_table(checks),
         "## 每題紀錄\n\n" + _runs_table(runs),
-        "## 備註\n\n" + _notes(),
+        "## 備註\n\n" + _notes(meta),
     ]
     return "\n\n".join(sections) + "\n"
 
@@ -30,7 +30,7 @@ def _header(meta: BenchMeta) -> str:
     return (
         f"# 硬體實測：{meta.model}\n\n"
         "由 `scripts/bench_llm.py` 產生，不要手改。重跑："
-        f"`uv run python scripts/bench_llm.py --model {meta.model}`。"
+        f"`uv run python scripts/bench_llm.py --model {meta.model} --chunks {meta.chunks_path}`。"
         "門檻出自 [kickoff.md](kickoff.md)「③ 硬體實測門檻」。"
     )
 
@@ -57,9 +57,11 @@ def _conditions(meta: BenchMeta, runs: Sequence[BenchRun], samples: Sequence[Gpu
         f"- GPU：{meta.gpu or '讀不到 nvidia-smi'}",
         f"- Ollama {meta.ollama_version}，模型 `{meta.model}`，"
         f"thinking 關閉，num_ctx {meta.num_ctx}",
-        f"- Prompt：tests/fixtures 的假條文重複 {meta.copies} 份，平均 {prompt_tokens:.0f} token；"
+        f"- Prompt：`{meta.chunks_path}` 的{'假' if meta.fake_chunks else ''}條文"
+        f"重複 {meta.calibration.copies} 份，平均 {prompt_tokens:.0f} token；"
         "每題條號不同，避開 Ollama 的 prompt 快取",
-        f"- 連續 {len(runs)} 題（不含校正用的 2 次暖機），GPU 每秒取樣，共 {len(samples)} 筆",
+        f"- 連續 {len(runs)} 題（不含校正用的 {meta.calibration.steps} 次暖機），"
+        f"GPU 每秒取樣，共 {len(samples)} 筆",
         "- 電源：門檻要求插電並設為最佳效能，腳本無法自動確認",
     ]
     return "\n".join(lines)
@@ -86,12 +88,18 @@ def _runs_table(runs: Sequence[BenchRun]) -> str:
     return "\n".join([header, "|---|---|---|---|---|---|---|---|", *rows])
 
 
-def _notes() -> str:
+def _notes(meta: BenchMeta) -> str:
+    fake_note = (
+        ["- 「輸出格式」用的是重複的假條文，等 ① 的真條文進來要重跑這一項。"]
+        if meta.fake_chunks
+        else []
+    )
     return "\n".join(
         [
             "- 「完整回答」是推估值：實際回答只有幾十 token，"
             "用實測的首字延遲與速度換算 300 token。",
-            "- 「輸出格式」用的是重複的假條文，等 ① 的真條文進來要重跑這一項。",
+            "- 「輸出格式」：被長度上限截斷的回應也算解析失敗，和 answer() 的判斷一致。",
+            *fake_note,
             "- VRAM 是整張卡的用量，包含桌面與其他程式。",
         ]
     )

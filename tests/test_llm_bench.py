@@ -1,11 +1,14 @@
 """bench 測試：湊 prompt、校正份數、跑題、對照門檻。用假的 client，不連 Ollama。"""
 
+import re
+from collections.abc import Callable
+
 import pytest
 
 from regrag.llm import bench
 from regrag.llm.bench import BenchRun, Check
 from regrag.llm.gpu_monitor import GpuSample
-from regrag.llm.ollama import LoadedModel, OllamaResult
+from regrag.llm.ollama import NUM_CTX, LoadedModel, OllamaContextOverflowError, OllamaResult
 from regrag.schemas import Chunk
 
 GOOD_JSON = '{"answer": "可以。", "citations": [1], "refused": false}'
@@ -18,6 +21,7 @@ def _result(
     prompt_eval_s: float = 1.0,
     output_tokens: int = 60,
     eval_s: float = 2.0,
+    done_reason: str = "stop",
 ) -> OllamaResult:
     return OllamaResult(
         text=text,
@@ -27,6 +31,7 @@ def _result(
         eval_s=eval_s,
         load_s=0.0,
         total_s=prompt_eval_s + eval_s,
+        done_reason=done_reason,
     )
 
 
@@ -47,18 +52,47 @@ def _check(checks: list[Check], item: str) -> Check:
 
 
 class FakeStatsClient:
-    """依 prompt 長度回報 prompt token：每 10 個字算 1 token。"""
+    """預設依 prompt 長度回報 prompt token：每 10 個字算 1 token。tokens_of 可換成別的算法。"""
 
     model = "fake-qwen"
 
-    def __init__(self, texts: list[str] | None = None) -> None:
+    def __init__(
+        self,
+        texts: list[str] | None = None,
+        *,
+        tokens_of: Callable[[str], int] | None = None,
+        done_reason: str = "stop",
+    ) -> None:
         self.prompts: list[str] = []
         self._texts = texts
+        self._tokens_of = tokens_of or (lambda prompt: len(prompt) // 10)
+        self._done_reason = done_reason
 
     def complete_with_stats(self, prompt: str) -> OllamaResult:
         self.prompts.append(prompt)
         text = self._texts[len(self.prompts) - 1] if self._texts else GOOD_JSON
-        return _result(text=text, prompt_tokens=len(prompt) // 10)
+        return _result(
+            text=text, prompt_tokens=self._tokens_of(prompt), done_reason=self._done_reason
+        )
+
+
+def _copies_in(prompt: str) -> int:
+    """bench 的條號是 6 位數（第901001條…），數條號就知道 prompt 放了幾份。"""
+    return len(re.findall(r"第\d{6}條", prompt))
+
+
+def _overflowing(
+    tokens_of_copies: Callable[[int], int], *, report_tokens: bool = True
+) -> Callable[[str], int]:
+    """模仿帶 truncate=false 的 Ollama：prompt 超過 num_ctx 就報錯，訊息裡通常有實際長度。"""
+
+    def tokens_of(prompt: str) -> int:
+        tokens = tokens_of_copies(_copies_in(prompt))
+        if tokens > NUM_CTX:
+            raise OllamaContextOverflowError("太長", tokens if report_tokens else None)
+        return tokens
+
+    return tokens_of
 
 
 # ── 湊 prompt ──────────────────────────────────────────────
@@ -85,29 +119,68 @@ def test_different_runs_differ_near_start_of_prompt(fake_chunks: list[Chunk]):
     assert first_diff < 100
 
 
-def test_copies_for_target():
-    # 每份 50 token、固定開銷 100 token → 2,500 token 要 48 份
-    assert bench.copies_for_target((4, 300), (12, 700), target=2500) == 48
-
-
-def test_copies_for_target_at_least_one():
-    assert bench.copies_for_target((4, 300), (12, 700), target=10) == 1
-
-
-@pytest.mark.parametrize("large", [(4, 400), (12, 300)])
-def test_copies_for_target_rejects_bad_calibration(large: tuple[int, int]):
-    with pytest.raises(ValueError, match="校正"):
-        bench.copies_for_target((4, 300), large)
-
-
 def test_calibrate_hits_target_on_fake_client(fake_chunks: list[Chunk]):
     client = FakeStatsClient()
-    copies = bench.calibrate(client, fake_chunks, target=2500)
+    cal = bench.calibrate(client, fake_chunks, target=2500)
     prompt = bench.build_bench_prompt(
-        fake_chunks, copies, run_id=101, question="成績不及格會怎樣？"
+        fake_chunks, cal.copies, run_id=101, question="成績不及格會怎樣？"
     )
-    assert len(client.prompts) == 2
-    assert len(prompt) // 10 == pytest.approx(2500, rel=0.05)
+    assert cal.steps == len(client.prompts) <= bench.MAX_CALIBRATION_STEPS
+    assert cal.prompt_tokens == pytest.approx(2500, rel=bench.CALIBRATION_TOLERANCE)
+    assert len(prompt) // 10 == pytest.approx(2500, rel=bench.CALIBRATION_TOLERANCE)
+
+
+def test_calibrate_starts_small_so_long_chunks_fit(fake_chunks: list[Chunk]):
+    """真條文每份約 300 token：舊的固定 40 份會超過 num_ctx，逐步逼近要停在目標附近。"""
+    client = FakeStatsClient(tokens_of=_overflowing(lambda copies: 200 + 300 * copies))
+    cal = bench.calibrate(client, fake_chunks, target=2500)
+    assert _copies_in(client.prompts[0]) == 3
+    assert cal.prompt_tokens == pytest.approx(2500, rel=bench.CALIBRATION_TOLERANCE)
+    assert cal.prompt_tokens <= bench.MAX_PROMPT_TOKENS
+
+
+@pytest.mark.parametrize("report_tokens", [True, False])
+def test_calibrate_backs_off_from_overflow(fake_chunks: list[Chunk], report_tokens: bool):
+    """前 5 份很短、之後每份很長：外推會衝過 num_ctx 被 Ollama 拒絕，要退回來繼續找。"""
+
+    def tokens(copies: int) -> int:
+        return 200 + 50 * min(copies, 5) + 800 * max(copies - 5, 0)
+
+    client = FakeStatsClient(tokens_of=_overflowing(tokens, report_tokens=report_tokens))
+    cal = bench.calibrate(client, fake_chunks, target=2500)
+    measured = [tokens(_copies_in(p)) for p in client.prompts]
+    fitting = [t for t in measured if t <= bench.MAX_PROMPT_TOKENS]
+    assert any(t > NUM_CTX for t in measured)  # 確實衝過頭、被拒絕過
+    assert cal.prompt_tokens <= bench.MAX_PROMPT_TOKENS
+    assert cal.prompt_tokens == min(fitting, key=lambda t: abs(t - 2500))
+    assert cal.steps == len(client.prompts) <= bench.MAX_CALIBRATION_STEPS
+
+
+def test_calibrate_shrinks_when_first_step_is_too_long(fake_chunks: list[Chunk]):
+    client = FakeStatsClient(tokens_of=_overflowing(lambda copies: 100 + 1200 * copies))
+    cal = bench.calibrate(client, fake_chunks, target=2500)
+    assert (cal.copies, cal.prompt_tokens) == (2, 2500)
+
+
+def test_calibrate_stops_when_first_step_is_on_target(fake_chunks: list[Chunk]):
+    client = FakeStatsClient(tokens_of=lambda prompt: 2500)
+    cal = bench.calibrate(client, fake_chunks, target=2500)
+    assert (cal.copies, cal.steps) == (3, 1)
+
+
+@pytest.mark.parametrize("one_copy_tokens", [NUM_CTX, NUM_CTX + 500])
+def test_calibrate_raises_when_one_copy_is_too_long(fake_chunks: list[Chunk], one_copy_tokens: int):
+    """放得進 num_ctx 但沒空間回答，或直接被 Ollama 拒絕，都要報錯。"""
+    client = FakeStatsClient(tokens_of=_overflowing(lambda copies: one_copy_tokens * copies))
+    with pytest.raises(bench.PromptTooLongError, match="NUM_CTX"):
+        bench.calibrate(client, fake_chunks, target=2500)
+    assert _copies_in(client.prompts[-1]) == 1
+
+
+@pytest.mark.parametrize("target", [0, bench.MAX_PROMPT_TOKENS + 1])
+def test_calibrate_rejects_bad_target(fake_chunks: list[Chunk], target: int):
+    with pytest.raises(ValueError, match="target"):
+        bench.calibrate(FakeStatsClient(), fake_chunks, target=target)
 
 
 # ── 跑題 ───────────────────────────────────────────────────
@@ -123,6 +196,27 @@ def test_run_bench_cycles_questions_and_checks_parsing(fake_chunks: list[Chunk])
     assert [r.parsed for r in runs] == [True, False, True]
     assert [r.question for r in runs] == list(bench.BENCH_QUESTIONS[:3])
     assert len(set(client.prompts)) == 3
+
+
+def test_run_bench_counts_truncated_output_as_parse_failure(fake_chunks: list[Chunk]):
+    """被截斷但剛好抽得出 JSON：answer() 會失敗，bench 也要算失敗。"""
+    client = FakeStatsClient(done_reason="length")
+    runs = bench.run_bench(client, fake_chunks, copies=2, n_runs=1)
+    assert runs[0].parsed is False
+
+
+def test_run_bench_raises_when_prompt_exceeds_limit(fake_chunks: list[Chunk]):
+    client = FakeStatsClient(tokens_of=lambda prompt: bench.MAX_PROMPT_TOKENS + 1)
+    with pytest.raises(bench.PromptTooLongError, match="第 1 題"):
+        bench.run_bench(client, fake_chunks, copies=2, n_runs=3)
+    assert len(client.prompts) == 1
+
+
+def test_run_bench_propagates_context_overflow(fake_chunks: list[Chunk]):
+    client = FakeStatsClient(tokens_of=_overflowing(lambda copies: NUM_CTX + 1))
+    with pytest.raises(OllamaContextOverflowError):
+        bench.run_bench(client, fake_chunks, copies=2, n_runs=3)
+    assert len(client.prompts) == 1
 
 
 def test_run_bench_rejects_zero_runs(fake_chunks: list[Chunk]):

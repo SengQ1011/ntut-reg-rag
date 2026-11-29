@@ -10,7 +10,9 @@ from regrag.llm.backends import DEFAULT_OLLAMA_MODEL
 from regrag.llm.gpu_monitor import GpuSample
 from regrag.llm.ollama import LoadedModel, OllamaResult
 
-SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "bench_llm.py"
+ROOT = Path(__file__).resolve().parents[1]
+SCRIPT = ROOT / "scripts" / "bench_llm.py"
+FIXTURE = ROOT / "tests" / "fixtures" / "chunks.jsonl"
 
 
 def _load_script() -> ModuleType:
@@ -62,10 +64,14 @@ def script(monkeypatch: pytest.MonkeyPatch) -> ModuleType:
 
 def test_main_writes_report_and_returns_0_when_all_pass(script: ModuleType, tmp_path: Path):
     out = tmp_path / "docs" / "hardware.md"
-    code = script.main(["--model", "fake-qwen", "--runs", "10", "--out", str(out)])
+    code = script.main(
+        ["--model", "fake-qwen", "--runs", "10", "--out", str(out), "--chunks", str(FIXTURE)]
+    )
     md = out.read_text(encoding="utf-8")
     assert code == 0
     assert md.startswith("# 硬體實測：fake-qwen")
+    assert "--chunks tests/fixtures/chunks.jsonl" in md  # repo 內的路徑寫成相對路徑
+    assert "假條文" in md
     assert "✅ 門檻全部通過。" in md
     assert md.count("| ✅ |") == 10  # 每題紀錄 10 列
 
@@ -79,13 +85,28 @@ def test_main_returns_1_when_a_check_fails(
         lambda self: [LoadedModel(self.model, size_bytes=10, vram_bytes=5, context_length=4096)],
     )
     out = tmp_path / "hw.md"
-    assert script.main(["--model", "fake-qwen", "--runs", "10", "--out", str(out)]) == 1
+    argv = ["--model", "fake-qwen", "--runs", "10", "--out", str(out), "--chunks", str(FIXTURE)]
+    assert script.main(argv) == 1
     assert "❌ 未通過：模型全部在 GPU" in out.read_text(encoding="utf-8")
 
 
 def test_default_model_follows_backends():
     args = _load_script().parse_args([])
     assert (args.model, args.runs) == (DEFAULT_OLLAMA_MODEL, 20)
+
+
+def test_default_chunks_are_real_data():
+    assert _load_script().parse_args([]).chunks == ROOT / "data" / "chunks.jsonl"
+
+
+def test_missing_chunks_returns_2_with_fixture_hint(
+    script: ModuleType, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+):
+    out = tmp_path / "hw.md"
+    code = script.main(["--chunks", str(tmp_path / "nope.jsonl"), "--out", str(out)])
+    assert code == 2
+    assert "--chunks tests/fixtures/chunks.jsonl" in capsys.readouterr().err
+    assert not out.exists()
 
 
 def test_default_out_is_named_after_model():

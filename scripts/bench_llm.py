@@ -3,6 +3,7 @@
 用法（Ollama 要先啟動、模型要先 pull；筆電插電、電源模式設最佳效能）：
     uv run python scripts/bench_llm.py                    # 預設模型，寫到 docs/hardware-qwen3-8b.md
     uv run python scripts/bench_llm.py --model qwen3:4b   # 寫到 docs/hardware-qwen3-4b.md
+    uv run python scripts/bench_llm.py --chunks tests/fixtures/chunks.jsonl  # 真條文還沒好時
 """
 
 import argparse
@@ -19,6 +20,7 @@ from regrag.llm.gpu_monitor import GpuSampler, query_gpu_name
 from regrag.llm.ollama import DEFAULT_HOST, NUM_CTX, OllamaClient
 
 ROOT = Path(__file__).resolve().parents[1]
+DEFAULT_CHUNKS = ROOT / "data" / "chunks.jsonl"
 FIXTURE_CHUNKS = ROOT / "tests" / "fixtures" / "chunks.jsonl"
 
 
@@ -31,8 +33,14 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Ollama 硬體實測")
     parser.add_argument("--model", default=DEFAULT_OLLAMA_MODEL)
     parser.add_argument("--host", default=DEFAULT_HOST)
-    parser.add_argument("--runs", type=int, default=20, help="連續問幾題（不含 2 次校正暖機）")
+    parser.add_argument("--runs", type=int, default=20, help="連續問幾題（不含校正暖機）")
     parser.add_argument("--out", type=Path, help="預設 docs/hardware-<模型>.md")
+    parser.add_argument(
+        "--chunks",
+        type=Path,
+        default=DEFAULT_CHUNKS,
+        help="湊 prompt 用的條文，預設 data/chunks.jsonl",
+    )
     args = parser.parse_args(argv)
     return argparse.Namespace(**{**vars(args), "out": args.out or default_out(args.model)})
 
@@ -46,17 +54,35 @@ def print_run(run: bench.BenchRun) -> None:
     )
 
 
+def display_path(path: Path) -> str:
+    """repo 裡的檔案寫成相對路徑（報告與重跑指令用），repo 外的保留原樣。"""
+    resolved = path.resolve()
+    return resolved.relative_to(ROOT).as_posix() if resolved.is_relative_to(ROOT) else str(path)
+
+
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
+    if not args.chunks.is_file():
+        print(
+            f"找不到條文檔 {args.chunks}。① 的真條文還沒進來的話，先用假資料："
+            f"--chunks {display_path(FIXTURE_CHUNKS)}",
+            file=sys.stderr,
+        )
+        return 2
     client = OllamaClient(model=args.model, host=args.host)
-    chunks = load_chunks(FIXTURE_CHUNKS)
+    chunks = load_chunks(args.chunks)
+    fake = all(c.doc_id.startswith("fake-") for c in chunks)
     started_at = datetime.now().strftime("%Y-%m-%d %H:%M")
 
     print(f"Ollama {client.server_version()}，模型 {args.model}。校正 prompt 長度並暖機…")
-    copies = bench.calibrate(client, chunks)
-    print(f"假條文重複 {copies} 份。連續問 {args.runs} 題：")
+    calibration = bench.calibrate(client, chunks)
+    print(
+        f"{display_path(args.chunks)} 的條文重複 {calibration.copies} 份"
+        f"（約 {calibration.prompt_tokens} token，校正 {calibration.steps} 次）。"
+        f"連續問 {args.runs} 題："
+    )
     with GpuSampler() as sampler:
-        runs = bench.run_bench(client, chunks, copies, args.runs, on_run=print_run)
+        runs = bench.run_bench(client, chunks, calibration.copies, args.runs, on_run=print_run)
         gpu_fraction = bench.gpu_fraction_of(client.loaded_models(), args.model)
 
     checks = bench.evaluate(runs, sampler.samples, gpu_fraction)
@@ -64,7 +90,9 @@ def main(argv: list[str] | None = None) -> int:
         model=args.model,
         ollama_version=client.server_version(),
         gpu=query_gpu_name(),
-        copies=copies,
+        chunks_path=display_path(args.chunks),
+        fake_chunks=fake,
+        calibration=calibration,
         num_ctx=NUM_CTX,
         started_at=started_at,
     )

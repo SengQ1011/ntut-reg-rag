@@ -1,4 +1,4 @@
-"""③ 硬體實測：用假條文湊出約 2,500 token 的 prompt，連續問 N 題，對照 kickoff 的門檻表。
+"""③ 硬體實測：用條文湊出約 2,500 token 的 prompt，連續問 N 題，對照 kickoff 的門檻表。
 
 只給 scripts/bench_llm.py 用，不是 answer() 的一部分。門檻見 docs/kickoff.md「③ 硬體實測門檻」。
 """
@@ -11,13 +11,16 @@ from statistics import mean
 from typing import Protocol
 
 from regrag.llm.gpu_monitor import GpuSample
-from regrag.llm.ollama import LoadedModel, OllamaResult
+from regrag.llm.ollama import NUM_CTX, LoadedModel, OllamaContextOverflowError, OllamaResult
 from regrag.llm.parsing import LLMOutputError, parse_llm_output
 from regrag.llm.prompt import build_prompt
 from regrag.schemas import Chunk, Hit
 
 TARGET_PROMPT_TOKENS = 2500
 ANSWER_TOKENS = 300  # 門檻「完整回答」假設的回答長度
+# prompt 超過這個長度就沒空間放 300 token 的回答。超過 NUM_CTX 的，OllamaClient 會直接丟
+# OllamaContextOverflowError（不會默默截斷）
+MAX_PROMPT_TOKENS = NUM_CTX - ANSWER_TOKENS
 
 # 門檻，數字照 docs/kickoff.md
 MAX_VRAM_GIB = 7.5
@@ -54,9 +57,12 @@ BENCH_QUESTIONS = (
     "宿舍可以養貓嗎？",  # 無解題，順便看拒答的輸出格式
 )
 
-# 校正點取接近目標的份數、條號位數和正式題目相同（都是 6 位數），直線外推的誤差才小
-_CALIBRATION_COPIES = (10, 40)
-_CALIBRATION_RUN_IDS = (901, 902)
+# 校正從少量份數開始逐步逼近目標，不管條文多長，第一步都不會超過 context
+_FIRST_CALIBRATION_COPIES = 3
+MAX_CALIBRATION_STEPS = 5  # 每步是一次完整呼叫，順便當暖機
+CALIBRATION_TOLERANCE = 0.05  # prompt token 落在目標 ±5% 就停
+# 校正與正式題目的 run_id 都是 3 位數，條號位數相同（6 位數），token 數才對得上
+_CALIBRATION_RUN_ID = 901  # 第 n 步用 901 + n
 _FIRST_RUN_ID = 100  # 正式題目的 run_id 是 101、102…，和校正用的錯開
 
 
@@ -85,11 +91,20 @@ class Check:
 
 
 @dataclass(frozen=True)
+class Calibration:
+    copies: int
+    prompt_tokens: int  # 校正時這個份數量到的 prompt token
+    steps: int  # 校正呼叫了幾次（也是暖機次數）
+
+
+@dataclass(frozen=True)
 class BenchMeta:
     model: str
     ollama_version: str
     gpu: str | None
-    copies: int
+    chunks_path: str  # 相對 repo 根目錄，寫進報告和重跑指令
+    fake_chunks: bool  # 全部是 fake- 開頭的測試資料
+    calibration: Calibration
     num_ctx: int
     started_at: str
 
@@ -98,7 +113,7 @@ class BenchMeta:
 
 
 def build_bench_hits(chunks: Sequence[Chunk], copies: int, run_id: int) -> list[Hit]:
-    """假條文輪流重複 copies 份湊長度，條文內容不改。
+    """條文輪流重複 copies 份湊長度，條文內容不改。
 
     條號依 run_id 編（run 3 → 第3001條、第3002條…），讓每題 prompt 從第一條就不同，
     避免 Ollama 重用上一題的 prompt 快取、把首字延遲量得太短。
@@ -118,29 +133,110 @@ def build_bench_prompt(chunks: Sequence[Chunk], copies: int, run_id: int, questi
     return build_prompt(question, build_bench_hits(chunks, copies, run_id))
 
 
-def copies_for_target(
-    small: tuple[int, int], large: tuple[int, int], target: int = TARGET_PROMPT_TOKENS
-) -> int:
-    """兩組 (份數, prompt token) 畫一條直線，回傳湊到 target token 需要的份數。"""
-    (c1, t1), (c2, t2) = small, large
-    if c2 <= c1 or t2 <= t1:
-        raise ValueError(f"校正資料不合理：{small} → {large}，份數多的 prompt token 應該比較多")
-    per_copy = (t2 - t1) / (c2 - c1)
-    base = t1 - per_copy * c1
-    return max(1, math.ceil((target - base) / per_copy))
+class PromptTooLongError(ValueError):
+    """prompt 超過 MAX_PROMPT_TOKENS，沒空間放回答。"""
+
+
+@dataclass(frozen=True)
+class _Point:
+    copies: int
+    tokens: int | None  # None = 超過 num_ctx，Ollama 報錯但讀不到實際長度
+
+    @property
+    def fits(self) -> bool:
+        return self.tokens is not None and self.tokens <= MAX_PROMPT_TOKENS
 
 
 def calibrate(
     client: StatsClient, chunks: Sequence[Chunk], target: int = TARGET_PROMPT_TOKENS
-) -> int:
-    """實際送兩次 prompt 量 token 數，算出要重複幾份。順便把模型載進 VRAM（暖機）。"""
-    question = BENCH_QUESTIONS[0]
-    points = [
-        (copies, client.complete_with_stats(build_bench_prompt(chunks, copies, rid, question)))
-        for copies, rid in zip(_CALIBRATION_COPIES, _CALIBRATION_RUN_IDS, strict=True)
-    ]
-    (c1, r1), (c2, r2) = points
-    return copies_for_target((c1, r1.prompt_tokens), (c2, r2.prompt_tokens), target)
+) -> Calibration:
+    """逐步找出湊到 target token 要重複幾份。每步都實際送 prompt 量 token，順便暖機。
+
+    條文長短不一，份數和 token 數不是直線，所以不用固定兩點外推：從少量份數開始，
+    量一次、修正一次，落在目標 ±5% 或用完 MAX_CALIBRATION_STEPS 步就停，取最接近的一步。
+    """
+    if not 0 < target <= MAX_PROMPT_TOKENS:
+        raise ValueError(f"target 必須在 1–{MAX_PROMPT_TOKENS} 之間，收到 {target}")
+    points: list[_Point] = []
+    copies: int | None = _FIRST_CALIBRATION_COPIES
+    while copies is not None and len(points) < MAX_CALIBRATION_STEPS:
+        run_id = _CALIBRATION_RUN_ID + len(points)
+        prompt = build_bench_prompt(chunks, copies, run_id, BENCH_QUESTIONS[0])
+        point = _Point(copies, _measure_tokens(client, prompt))
+        points.append(point)
+        if point.fits and abs(point.tokens - target) <= target * CALIBRATION_TOLERANCE:
+            break
+        copies = _next_copies(points, target)
+    return _best_calibration(points, target)
+
+
+def _measure_tokens(client: StatsClient, prompt: str) -> int | None:
+    try:
+        return client.complete_with_stats(prompt).prompt_tokens
+    except OllamaContextOverflowError as e:  # 太長是校正預期會遇到的情況，記下長度繼續找
+        return e.prompt_tokens
+
+
+def _next_copies(points: Sequence[_Point], target: int) -> int | None:
+    """依量過的點決定下一個份數，夾在「太短的最大份數」與「太長的最小份數」之間。
+
+    兩者之間已經沒有沒量過的份數時回 None，代表不可能更接近了。
+    """
+    short = [p for p in points if p.fits and p.tokens < target]
+    lo = max(short, key=lambda p: p.copies, default=None)
+    hi = min(
+        (p for p in points if not p.fits or p.tokens >= target),
+        key=lambda p: p.copies,
+        default=None,
+    )
+    lower = lo.copies + 1 if lo else 1
+    upper = hi.copies - 1 if hi else None
+    if upper is not None and lower > upper:
+        return None
+    if hi is None:  # 量過的都太短（至少有一點）
+        guess = _extrapolate(short, target)
+    elif hi.tokens is None:  # 太長但不知道多長，只能取中間
+        guess = ((lo.copies if lo else 0) + hi.copies) // 2
+    elif lo is None:  # 量過的都太長
+        guess = _scale(hi, target)
+    else:
+        guess = _secant(lo, hi, target)
+    guess = max(guess, lower)
+    return guess if upper is None else min(guess, upper)
+
+
+def _extrapolate(short: Sequence[_Point], target: int) -> int:
+    """都太短時往上推：兩點以上用最大的兩點畫割線，只有一點就按比例放大。"""
+    ordered = sorted(short, key=lambda p: p.copies)
+    if len(ordered) >= 2:
+        return _secant(ordered[-2], ordered[-1], target)
+    return _scale(ordered[-1], target)
+
+
+def _scale(p: _Point, target: int) -> int:
+    """按比例縮放。token 數含固定開銷（說明、問題），放大會略為低估、縮小會略為高估，不會衝過頭。"""
+    return max(1, math.floor(p.copies * target / max(p.tokens, 1)))
+
+
+def _secant(a: _Point, b: _Point, target: int) -> int:
+    """a、b 兩點畫直線求 target 的份數；份數多 token 卻沒變多時量測不合理，改按比例。"""
+    if b.tokens <= a.tokens or b.copies <= a.copies:
+        return _scale(b, target)
+    per_copy = (b.tokens - a.tokens) / (b.copies - a.copies)
+    return round(b.copies + (target - b.tokens) / per_copy)
+
+
+def _best_calibration(points: Sequence[_Point], target: int) -> Calibration:
+    fitting = [p for p in points if p.fits]
+    if not fitting:
+        tried = "、".join(str(p.copies) for p in points)
+        raise PromptTooLongError(
+            f"試了 {tried} 份條文，prompt 都超過 {MAX_PROMPT_TOKENS} token"
+            f"（num_ctx {NUM_CTX} 減回答 {ANSWER_TOKENS}）。條文太長，"
+            "請調大 NUM_CTX 或調小 TARGET_PROMPT_TOKENS"
+        )
+    best = min(fitting, key=lambda p: abs(p.tokens - target))
+    return Calibration(copies=best.copies, prompt_tokens=best.tokens, steps=len(points))
 
 
 # ── 跑題 ───────────────────────────────────────────────────
@@ -162,12 +258,17 @@ def run_bench(
         prompt = build_bench_prompt(chunks, copies, _FIRST_RUN_ID + index, question)
         started = time.perf_counter()
         result = client.complete_with_stats(prompt)
+        if result.prompt_tokens > MAX_PROMPT_TOKENS:
+            raise PromptTooLongError(
+                f"第 {index} 題 prompt {result.prompt_tokens} token，超過 {MAX_PROMPT_TOKENS}"
+                f"（num_ctx {NUM_CTX} 減回答 {ANSWER_TOKENS}），量到的數字不可信，停止實測"
+            )
         run = BenchRun(
             index=index,
             question=question,
             result=result,
             wall_s=time.perf_counter() - started,
-            parsed=_parses(result.text),
+            parsed=_parses_like_answer(result),
         )
         runs.append(run)
         if on_run is not None:
@@ -175,9 +276,12 @@ def run_bench(
     return runs
 
 
-def _parses(text: str) -> bool:
+def _parses_like_answer(result: OllamaResult) -> bool:
+    """和 answer() 判斷一致：截斷的輸出 OllamaClient.complete() 會丟錯，抽得出 JSON 也算失敗。"""
+    if result.done_reason == "length":
+        return False
     try:
-        parse_llm_output(text)
+        parse_llm_output(result.text)
     except LLMOutputError:
         return False
     return True
