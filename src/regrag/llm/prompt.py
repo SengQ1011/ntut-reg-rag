@@ -17,6 +17,8 @@ _RULES = """\
 def _format_article(number: int, hit: Hit) -> str:
     c = hit.chunk
     header = f"[{number}] {c.doc_title} {c.article_no}"
+    if c.chapter:
+        header += f"（篇章：{c.chapter}）"
     if c.applies_to:
         header += f"（適用：{c.applies_to}）"
     return f"{header}\n{c.text}"
