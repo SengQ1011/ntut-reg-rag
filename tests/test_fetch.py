@@ -151,6 +151,26 @@ def test_record_snapshot_removes_file_when_manifest_fails(tmp_path):
     assert not target.exists()
 
 
+@pytest.mark.parametrize("error", [OSError("disk full"), KeyboardInterrupt()])
+def test_record_snapshot_removes_partial_file(tmp_path, monkeypatch, error):
+    target = tmp_path / "20260102.pdf"
+
+    def write_half(self, data):
+        with open(self, "wb") as f:
+            f.write(data[:3])
+        raise error
+
+    monkeypatch.setattr(type(target), "write_bytes", write_half)
+
+    with pytest.raises(type(error)):
+        fetch.record_snapshot(
+            target, tmp_path / "manifest.csv", "fake-a", "main", "u", PDF, NOW, 200
+        )
+
+    assert not target.exists()
+    assert not (tmp_path / "manifest.csv").exists()
+
+
 def test_select_rows_puts_mvp_first_and_drops_skip():
     rows = [_row("fake-a", "later"), _row("fake-b", "skip"), _row("fake-c", "MVP")]
     assert [r["doc_id"] for r in fetch.select_rows(rows)] == ["fake-c", "fake-a"]

@@ -82,7 +82,6 @@ def record_snapshot(
     if target.exists():
         return False
     target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_bytes(body)
     row = {
         "doc_id": doc_id,
         "kind": kind,
@@ -93,10 +92,11 @@ def record_snapshot(
         "http_status": status,
     }
     try:
+        target.write_bytes(body)
         _append_row(manifest, row)
-    except OSError:
-        # 沒有 manifest 列的快照會讓下次執行誤判為已下載
-        target.unlink()
+    except BaseException:
+        # 殘檔或沒有 manifest 列的快照會讓下次執行誤判為已下載
+        target.unlink(missing_ok=True)
         raise
     return True
 
@@ -140,7 +140,6 @@ def download(
     for row in rows:
         doc_id = row["doc_id"]
         for url, n in _targets(row):
-            # 沿革檔的類型要看回應才知道
             if n is None:
                 expected = MAIN_EXT.get(row["format"])
                 if expected is None:
@@ -148,6 +147,7 @@ def download(
                     continue
                 allowed = (expected,)
             else:
+                # 沿革檔的類型要看回應才知道
                 allowed = ("pdf", "html")
             today = now().date()
             if any(snapshot_path(raw_dir, doc_id, today, e, n).exists() for e in allowed):
