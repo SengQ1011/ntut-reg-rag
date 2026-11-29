@@ -34,7 +34,7 @@ uv run pytest
 - 不直接推 main，一律開 PR；每個 PR 至少一位其他組員 review，作者要能口頭解釋改了什麼。
 - 改 `schemas.py` 要開 PR，說明列出影響哪些模組，至少一位受影響模組的負責人 approve 才能 merge。
 - CI（ruff + pytest）綠燈才能 merge。
-- 寫程式的 AI 請先讀 `CLAUDE.md`。
+- 寫程式的 AI 請先讀 `AGENTS.md`（Claude Code 需 v2.1.277 以上才會自動讀，舊版請先 `claude update`）。
 
 ## 評估數字
 
