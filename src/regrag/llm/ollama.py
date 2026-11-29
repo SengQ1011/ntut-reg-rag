@@ -33,6 +33,20 @@ class OllamaResult:
         return self.output_tokens / self.eval_s if self.eval_s > 0 else 0.0
 
 
+@dataclass(frozen=True)
+class LoadedModel:
+    """/api/ps 的一筆：目前載入記憶體的模型。vram_bytes == size_bytes 代表 100% 在 GPU。"""
+
+    name: str
+    size_bytes: int
+    vram_bytes: int
+    context_length: int
+
+    @property
+    def gpu_fraction(self) -> float:
+        return self.vram_bytes / self.size_bytes if self.size_bytes > 0 else 0.0
+
+
 class OllamaClient:
     """呼叫 Ollama /api/generate。關 thinking、要求 JSON；清理與驗證交給 parsing。"""
 
@@ -58,6 +72,22 @@ class OllamaClient:
             total_s=data.get("total_duration", 0) / _NS,
         )
 
+    def loaded_models(self) -> list[LoadedModel]:
+        """等同 ollama ps。"""
+        models = self._request_json("/api/ps").get("models", [])
+        return [
+            LoadedModel(
+                name=m.get("name", ""),
+                size_bytes=m.get("size", 0),
+                vram_bytes=m.get("size_vram", 0),
+                context_length=m.get("context_length", 0),
+            )
+            for m in models
+        ]
+
+    def server_version(self) -> str:
+        return str(self._request_json("/api/version").get("version", ""))
+
     def _post_generate(self, prompt: str) -> dict[str, Any]:
         body = {
             "model": self.model,
@@ -67,11 +97,15 @@ class OllamaClient:
             "format": "json",
             "options": {"num_ctx": NUM_CTX},
         }
+        return self._request_json("/api/generate", body)
+
+    def _request_json(self, path: str, body: dict[str, Any] | None = None) -> dict[str, Any]:
+        """body 為 None 時送 GET，否則 POST JSON。回應不是 JSON 或帶 error 欄位就丟 OllamaError。"""
         request = urllib.request.Request(
-            f"{self._host}/api/generate",
-            data=json.dumps(body).encode("utf-8"),
+            f"{self._host}{path}",
+            data=json.dumps(body).encode("utf-8") if body is not None else None,
             headers={"Content-Type": "application/json"},
-            method="POST",
+            method="GET" if body is None else "POST",
         )
         raw = self._send(request)
         try:

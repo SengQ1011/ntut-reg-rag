@@ -160,3 +160,32 @@ def test_non_json_body_raises(fake_urlopen: FakeUrlopen, monkeypatch: pytest.Mon
     )
     with pytest.raises(OllamaError, match="JSON"):
         OllamaClient(model="fake-qwen").complete("p")
+
+
+def test_loaded_models_parses_ps(fake_urlopen: FakeUrlopen):
+    fake_urlopen.body = {
+        "models": [{"name": "fake-qwen", "size": 200, "size_vram": 150, "context_length": 4096}]
+    }
+    [model] = OllamaClient(model="fake-qwen", host="http://fake-host:1").loaded_models()
+    req = fake_urlopen.requests[0]
+    assert (req.full_url, req.get_method()) == ("http://fake-host:1/api/ps", "GET")
+    assert (model.name, model.size_bytes, model.vram_bytes) == ("fake-qwen", 200, 150)
+    assert model.context_length == 4096
+    assert model.gpu_fraction == pytest.approx(0.75)
+
+
+def test_loaded_models_empty(fake_urlopen: FakeUrlopen):
+    fake_urlopen.body = {"models": []}
+    assert OllamaClient(model="fake-qwen").loaded_models() == []
+
+
+def test_gpu_fraction_zero_when_size_unknown(fake_urlopen: FakeUrlopen):
+    fake_urlopen.body = {"models": [{"name": "fake-qwen"}]}
+    [model] = OllamaClient(model="fake-qwen").loaded_models()
+    assert (model.gpu_fraction, model.context_length) == (0.0, 0)
+
+
+def test_server_version(fake_urlopen: FakeUrlopen):
+    fake_urlopen.body = {"version": "0.0.0-fake"}
+    assert OllamaClient(model="fake-qwen").server_version() == "0.0.0-fake"
+    assert fake_urlopen.requests[0].full_url.endswith("/api/version")
