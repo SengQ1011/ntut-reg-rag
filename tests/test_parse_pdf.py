@@ -3,7 +3,7 @@
 from datetime import date
 from pathlib import Path
 
-from pypdf import PdfWriter
+from pypdf import PdfReader, PdfWriter
 from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
 
 from regrag.ingest.parse_pdf import (
@@ -58,7 +58,7 @@ def test_extract_pages_and_parse_pdf_roundtrip(tmp_path: Path) -> None:
             ["3", "Header", "Third", "page"],
         ],
     )
-    pages = extract_pages(pdf_path)
+    pages = extract_pages(PdfReader(str(pdf_path)))
     assert len(pages) == 3
     assert "Hello" in pages[0]
 

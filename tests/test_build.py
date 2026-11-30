@@ -8,6 +8,7 @@ from pathlib import Path
 from regrag.ingest import load_chunks
 from regrag.ingest.build import build_chunks
 from regrag.ingest.parse_pdf import ParsedDocument
+from regrag.ingest.pdf_table import TableRow
 
 FIXTURES_DIR = Path(__file__).parent / "fixtures"
 
@@ -236,6 +237,8 @@ def test_build_chunks_records_issues_for_est_diff_table_cross_applies_and_missin
             raw_text=raw_text,
             amended_date=date(2024, 5, 29),
             issues=["跨行連字號需人工確認：self- / directed"],
+            # 後一列不在任何條文內，不可列入問題清單
+            unmerged_rows=[TableRow(("學生證補發", "200")), TableRow(("附表", "999"))],
         )
 
     out = tmp_path / "out.jsonl"
@@ -247,5 +250,7 @@ def test_build_chunks_records_issues_for_est_diff_table_cross_applies_and_missin
     assert any("差超過 20%" in msg for msg in summary.issues)
     assert any("fake-issues#art1: 條文疑似含表格內容" in msg for msg in summary.issues)
     assert any("附則跨條指定適用學年度" in msg for msg in summary.issues)
+    unmerged = [msg for msg in summary.issues if "未能依框線還原" in msg]
+    assert unmerged == ["fake-issues#art1: 1 列表格未能依框線還原"]
     assert any("fake-no-manifest: manifest.csv 找不到" in msg for msg in summary.issues)
     assert any("fake-no-file: 找不到本地快照檔" in msg for msg in summary.issues)

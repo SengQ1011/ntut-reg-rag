@@ -17,6 +17,7 @@ from regrag.ingest.parse_pdf import (
     parse_pdf,
     resolve_applies_to,
 )
+from regrag.ingest.pdf_table import select_rows_in_text
 from regrag.schemas import Chunk
 
 # v0 骨架階段先切的 6 份代表性法規
@@ -100,7 +101,11 @@ def _build_doc_chunks(
     applies_to = resolve_applies_to(inv_row.get("applies_to", ""))
     chunks: list[Chunk] = []
     for art in chunked.articles:
-        if has_table_like_lines(raw_by_id.get(art.chunk_id, art.text)):
+        raw_article = raw_by_id.get(art.chunk_id, art.text)
+        unmerged = select_rows_in_text(parsed.unmerged_rows, raw_article)
+        if unmerged:
+            issues.append(f"{art.chunk_id}: {len(unmerged)} 列表格未能依框線還原")
+        if has_table_like_lines(raw_article):
             issues.append(f"{art.chunk_id}: 條文疑似含表格內容，請人工確認")
         for hit in find_cross_article_applies_to(art.text):
             issues.append(f"{art.chunk_id}: 附則跨條指定適用學年度（{hit}）")

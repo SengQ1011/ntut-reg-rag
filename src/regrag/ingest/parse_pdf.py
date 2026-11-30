@@ -4,13 +4,19 @@ import re
 import unicodedata
 import warnings
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
 
 from pypdf import PdfReader
 
 from regrag.ingest.chunker import BODY_END_RE, parse_number
+from regrag.ingest.pdf_table import (
+    TableRow,
+    extract_table_rows,
+    find_unmerged_rows,
+    merge_table_rows,
+)
 
 _PAGE_NUM_RE = re.compile(
     r"^(?:"
@@ -57,15 +63,15 @@ _SHORT_LINE_RATIO = 0.85
 class ParsedDocument:
     """單份 PDF 解析結果。"""
 
-    text: str  # 去除頁碼頁首頁尾並接回排版換行後的純文字
+    text: str  # 去除頁碼頁首頁尾、接回排版換行並還原表格列後的純文字
     raw_text: str  # 去除頁碼頁首頁尾、接行前的純文字，供驗證基準與表格偵測用
     amended_date: date | None  # 沿革中最後一筆會議通過日期，無則為 None
     issues: list[str]  # 跨行連字號等需人工確認的紀錄
+    unmerged_rows: list[TableRow] = field(default_factory=list)  # 未能併成一行的表格列
 
 
-def extract_pages(pdf_path: str | Path) -> list[str]:
+def extract_pages(reader: PdfReader) -> list[str]:
     """從文字型 PDF 逐頁抽出純文字。"""
-    reader = PdfReader(str(pdf_path))
     return [page.extract_text() or "" for page in reader.pages]
 
 
@@ -139,6 +145,11 @@ def _should_keep_newline(prev_phys: str, next_line: str, page_width: int) -> boo
     return False
 
 
+def _keeps_newline_in_row(prev: str, next_line: str) -> bool:
+    # 儲存格沒有可比對的行寬，以句尾標點當作項的結尾
+    return bool(_KEEP_NEXT_RE.match(next_line)) or prev.endswith(("。", "："))
+
+
 def _join_wrapped_lines(prev_line: str, next_line: str, issues: list[str]) -> str:
     # 換行前為英文字母後的連字號且下一行接英文字母時，記錄問題不自行斷字
     if (
@@ -155,21 +166,37 @@ def _join_wrapped_lines(prev_line: str, next_line: str, issues: list[str]) -> st
     return prev_line + next_line
 
 
-def reflow_pages(pages: list[str]) -> tuple[str, list[str]]:
-    """將去頁碼後的各頁文字接回排版換行，並保留項款換行與紀錄問題。"""
+def reflow_pages(
+    pages: list[str], table_rows: list[list[TableRow]] | None = None
+) -> tuple[str, list[str]]:
+    """將去頁碼後的各頁文字接回排版換行，保留項款與表格列的換行，並回傳問題紀錄。
+
+    table_rows 為逐頁的表格列，頁序須與 pages 相同；None 表示沒有表格。
+    """
+    issues: list[str] = []
+    row_lines: set[str] = set()
     tagged_lines: list[tuple[str, int]] = []
-    for page in pages:
+    for idx, page in enumerate(pages):
         raw_lines = [ln.strip() for ln in page.split("\n") if ln.strip()]
         if not raw_lines:
             continue
+        # 行寬取併列前的實體行，避免併好的表格列撐大行寬
         page_width = max(_display_width(ln) for ln in raw_lines)
+        if table_rows and table_rows[idx]:
+            page, merged = merge_table_rows(
+                page,
+                table_rows[idx],
+                lambda a, b: _join_wrapped_lines(a, b, issues),
+                _keeps_newline_in_row,
+            )
+            row_lines.update(merged)
+            raw_lines = page.split("\n")
         for ln in raw_lines:
             tagged_lines.append((ln, page_width))
 
     if not tagged_lines:
         return "", []
 
-    issues: list[str] = []
     out_lines: list[str] = [tagged_lines[0][0]]
     prev_phys = tagged_lines[0][0]
     prev_width = tagged_lines[0][1]
@@ -190,7 +217,8 @@ def reflow_pages(pages: list[str]) -> tuple[str, list[str]]:
             prev_width = page_width
             continue
 
-        if _should_keep_newline(prev_phys, line, prev_width):
+        is_row_edge = prev_phys in row_lines or line in row_lines
+        if is_row_edge or _should_keep_newline(prev_phys, line, prev_width):
             out_lines.append(line)
         else:
             out_lines[-1] = _join_wrapped_lines(out_lines[-1], line, issues)
@@ -263,10 +291,18 @@ def has_table_like_lines(raw_article_text: str) -> bool:
 
 
 def parse_pdf(pdf_path: str | Path) -> ParsedDocument:
-    """解析文字型 PDF，回傳整理後的純文字、接行前原文、最後修正日期與問題清單。"""
-    raw_pages = extract_pages(pdf_path)
-    cleaned_pages = strip_page_artifacts(raw_pages)
+    """解析文字型 PDF，回傳純文字、接行前原文、修正日期、問題清單與未併的表格列。"""
+    reader = PdfReader(str(pdf_path))
+    cleaned_pages = strip_page_artifacts(extract_pages(reader))
+    table_rows = [extract_table_rows(page) for page in reader.pages]
     raw_text = "\n".join(p for p in cleaned_pages if p)
-    text, issues = reflow_pages(cleaned_pages)
+    text, issues = reflow_pages(cleaned_pages, table_rows)
     amended = extract_amended_date(text)
-    return ParsedDocument(text=text, raw_text=raw_text, amended_date=amended, issues=issues)
+    all_rows = [row for rows in table_rows for row in rows]
+    return ParsedDocument(
+        text=text,
+        raw_text=raw_text,
+        amended_date=amended,
+        issues=issues,
+        unmerged_rows=find_unmerged_rows(all_rows, text),
+    )
