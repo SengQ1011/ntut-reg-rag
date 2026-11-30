@@ -1,0 +1,40 @@
+{"qid":"dev-001","query":"學生每學期最多可以修習多少學分？","author":"楊子力","source":"self","qtype":"direct","answerable":true}
+{"qid":"dev-002","query":"學生申請學分抵免的期限是什麼時候？","author":"楊子力","source":"self","qtype":"direct","answerable":true}
+{"qid":"dev-003","query":"學生最多可以休學幾年？","author":"楊子力","source":"self","qtype":"direct","answerable":true}
+{"qid":"dev-004","query":"學生申請復學最晚需要在什麼時候辦理？","author":"楊子力","source":"self","qtype":"direct","answerable":true}
+{"qid":"dev-005","query":"學生修業年限最長可以到幾年？","author":"楊子力","source":"self","qtype":"direct","answerable":true}
+{"qid":"dev-006","query":"學生學期成績低於多少分會達到退學標準？","author":"楊子力","source":"self","qtype":"direct","answerable":true,"note":"標 qrels 前先確認 MVP 法規有對應規定，沒有就換題"}
+{"qid":"dev-007","query":"學生累積多少學分不及格會被退學？","author":"楊子力","source":"self","qtype":"direct","answerable":true,"note":"標 qrels 前先確認 MVP 法規有對應規定，沒有就換題"}
+{"qid":"dev-008","query":"學生申請停修的截止日期是什麼時候？","author":"楊子力","source":"self","qtype":"direct","answerable":true}
+{"qid":"dev-009","query":"學生跨校修課最多可以認列多少學分？","author":"楊子力","source":"self","qtype":"direct","answerable":true,"note":"標 qrels 前先確認 MVP 法規有對應規定，沒有就換題"}
+{"qid":"dev-010","query":"學生申請輔系需要符合哪些資格？","author":"楊子力","source":"self","qtype":"direct","answerable":true}
+{"qid":"dev-011","query":"學生申請雙主修需要符合哪些條件？","author":"楊子力","source":"self","qtype":"direct","answerable":true}
+{"qid":"dev-012","query":"學生補發學生證需要繳交多少費用？","author":"楊子力","source":"self","qtype":"direct","answerable":true}
+{"qid":"dev-013","query":"學生申請成績單需要繳交多少費用？","author":"楊子力","source":"self","qtype":"direct","answerable":true}
+{"qid":"dev-014","query":"學生畢業前需要符合哪些英語能力要求？","author":"楊子力","source":"self","qtype":"direct","answerable":true}
+{"qid":"dev-015","query":"學生申請提前畢業需要符合哪些條件？","author":"楊子力","source":"self","qtype":"direct","answerable":true,"note":"標 qrels 前先確認 MVP 法規有對應規定，沒有就換題"}
+{"qid":"dev-016","query":"學生畢業需要完成多少學分？","author":"楊子力","source":"self","qtype":"direct","answerable":true}
+{"qid":"dev-017","query":"我這學期想多修幾堂課，最多可以修到幾學分？","author":"楊子力","source":"self","qtype":"colloquial","answerable":true}
+{"qid":"dev-018","query":"我之前在別間學校修過的課，可以拿來抵掉現在的學分嗎？","author":"楊子力","source":"self","qtype":"colloquial","answerable":true}
+{"qid":"dev-019","query":"如果我想先休學一陣子，之後再回來念，最多可以休多久？","author":"楊子力","source":"self","qtype":"colloquial","answerable":true}
+{"qid":"dev-020","query":"我不想繼續修這堂課了，還能在學期中把它退掉嗎？","author":"楊子力","source":"self","qtype":"colloquial","answerable":true}
+{"qid":"dev-021","query":"我想多念一個系的課，申請輔系要怎麼做？","author":"楊子力","source":"self","qtype":"colloquial","answerable":true}
+{"qid":"dev-022","query":"如果我想同時念兩個專業，可以申請雙主修嗎？","author":"楊子力","source":"self","qtype":"colloquial","answerable":true}
+{"qid":"dev-023","query":"我英文課已經有其他證明了，可以不用再修學校的英文課嗎？","author":"楊子力","source":"self","qtype":"colloquial","answerable":true}
+{"qid":"dev-024","query":"如果我的英文能力不錯，畢業前還需要達到什麼英文要求？","author":"楊子力","source":"self","qtype":"colloquial","answerable":true}
+{"qid":"dev-025","query":"學生證不見了，要去哪裡補辦？需要花錢嗎？","author":"楊子力","source":"self","qtype":"colloquial","answerable":true}
+{"qid":"dev-026","query":"如果我想去別間學校修課，修完的學分可以算在我們學校嗎？","author":"楊子力","source":"self","qtype":"colloquial","answerable":true}
+{"qid":"dev-027","query":"我這學期成績很差，什麼情況下會被學校退學？","author":"楊子力","source":"self","qtype":"colloquial","answerable":true}
+{"qid":"dev-028","query":"我快要念不完了，學校最多讓我多念幾年？","author":"楊子力","source":"self","qtype":"colloquial","answerable":true}
+{"qid":"dev-029","query":"學生申請休學需要符合哪些條件？休學期間的學籍會如何處理？","author":"楊子力","source":"self","qtype":"multi","answerable":true}
+{"qid":"dev-030","query":"學生申請學分抵免需要符合哪些資格？抵免申請最晚需要在什麼時候提出？","author":"楊子力","source":"self","qtype":"multi","answerable":true}
+{"qid":"dev-031","query":"學生申請輔系需要符合哪些資格？輔系修讀完成後，如何取得相關證明？","author":"楊子力","source":"self","qtype":"multi","answerable":true}
+{"qid":"dev-032","query":"學生申請跨校選課需要符合哪些條件？跨校修習的學分如何認列？","author":"楊子力","source":"self","qtype":"multi","answerable":true}
+{"qid":"dev-033","query":"我是 113 學年度入學的，之前在其他學校修過英文課，可以申請抵免或免修嗎？","author":"楊子力","source":"self","qtype":"version","answerable":true}
+{"qid":"dev-034","query":"我是 114 學年度入學的，英文課可以用之前取得的證明申請免修嗎？","author":"楊子力","source":"self","qtype":"version","answerable":true}
+{"qid":"dev-035","query":"我是 100 學年度入學的，畢業前需要達到英語能力門檻嗎？","author":"楊子力","source":"self","qtype":"version","answerable":true}
+{"qid":"dev-036","query":"我是 101 學年度入學的，畢業前需要達到英語能力門檻嗎？","author":"楊子力","source":"self","qtype":"version","answerable":true}
+{"qid":"dev-037","query":"學校餐廳每天幾點開始營業？","author":"楊子力","source":"self","qtype":"unanswerable","answerable":false}
+{"qid":"dev-038","query":"宿舍晚上幾點會鎖門？晚回宿舍可以進去嗎？","author":"楊子力","source":"self","qtype":"unanswerable","answerable":false}
+{"qid":"dev-039","query":"如果我騎機車來學校，學生停車證一學期要多少錢？","author":"楊子力","source":"self","qtype":"unanswerable","answerable":false}
+{"qid":"dev-040","query":"學校宿舍可以讓朋友留宿一晚嗎？","author":"楊子力","source":"self","qtype":"unanswerable","answerable":false}
