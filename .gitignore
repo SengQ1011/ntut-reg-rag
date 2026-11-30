@@ -8,3 +8,5 @@ __pycache__/
 index/
 # 腳本下載與抽出的暫存檔
 .cache/
+# request log 含使用者的提問，不進 repo
+logs/

@@ -1,74 +1,43 @@
-"""POST /ask：answer_fn 換成假的，不碰檢索與 LLM。"""
+"""POST /ask：answer_steps 換成假的，不碰檢索與 LLM。"""
 
+import re
+from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
 
 from regrag.api import app as api_app
-from regrag.api.app import MAX_K, MAX_QUERY_CHARS, backend_from_env, create_app
-from regrag.llm.ollama import OllamaError
+from regrag.api.app import MAX_K, MAX_QUERY_CHARS, REQUEST_ID_HEADER, backend_from_env, create_app
+from regrag.llm.ollama import OllamaContextOverflowError, OllamaError
 from regrag.llm.parsing import LLMOutputError
-from regrag.schemas import Answer, Citation, RetrievalResult
+from regrag.schemas import Answer, RetrievalResult
+
+# make_steps／make_client 是 tests/api/conftest.py 的 fixture（不直接 import conftest）
+MakeSteps = Callable[..., Any]
+MakeClient = Callable[..., TestClient]
+
+REQUEST_ID = re.compile(r"^[0-9a-f]{32}$")
 
 
-def _answer(retrieval: RetrievalResult, query: str) -> Answer:
-    hit = retrieval.hits[0]
-    return Answer(
-        query=query,
-        answer="應予輔導。",
-        citations=[
-            Citation(
-                chunk_id=hit.chunk_id,
-                doc_title=hit.chunk.doc_title,
-                article_no=hit.chunk.article_no,
-                source_url=hit.chunk.source_url,
-            )
-        ],
-        refused=False,
-        model="fake-llm",
-        retrieval=retrieval,
-        latency_ms=12.0,
-    )
-
-
-class FakeAnswer:
-    """記下被怎麼呼叫；給 error 就丟例外。"""
-
-    def __init__(self, retrieval: RetrievalResult, error: Exception | None = None) -> None:
-        self.retrieval = retrieval
-        self.error = error
-        self.calls: list[tuple[str, int]] = []
-
-    def __call__(self, query: str, k: int) -> Answer:
-        self.calls.append((query, k))
-        if self.error is not None:
-            raise self.error
-        return _answer(self.retrieval, query)
-
-
-def _client(fake: FakeAnswer, static_dir: Path | None = None) -> TestClient:
-    app = create_app(answer_fn=fake, static_dir=static_dir or Path("no-such-dir"))
-    return TestClient(app, raise_server_exceptions=False)
-
-
-def test_ask_returns_answer_json(retrieval: RetrievalResult) -> None:
-    fake = FakeAnswer(retrieval)
-    resp = _client(fake).post("/ask", json={"query": "成績不及格會怎樣？", "k": 3})
+def test_ask_returns_answer_json(make_steps: MakeSteps, make_client: MakeClient) -> None:
+    steps = make_steps()
+    resp = make_client(steps).post("/ask", json={"query": "成績不及格會怎樣？", "k": 3})
 
     assert resp.status_code == 200
     body = Answer.model_validate(resp.json())
     assert body.query == "成績不及格會怎樣？"
     assert body.citations[0].chunk_id == "fake-xueze#art1"
-    assert fake.calls == [("成績不及格會怎樣？", 3)]
+    assert steps.calls == [("成績不及格會怎樣？", 3)]
 
 
-def test_ask_default_k_and_strips_query(retrieval: RetrievalResult) -> None:
-    fake = FakeAnswer(retrieval)
-    resp = _client(fake).post("/ask", json={"query": "  選課  "})
+def test_ask_default_k_and_strips_query(make_steps: MakeSteps, make_client: MakeClient) -> None:
+    steps = make_steps()
+    resp = make_client(steps).post("/ask", json={"query": "  選課  "})
 
     assert resp.status_code == 200
-    assert fake.calls == [("選課", 5)]
+    assert steps.calls == [("選課", 5)]
 
 
 @pytest.mark.parametrize(
@@ -83,48 +52,114 @@ def test_ask_default_k_and_strips_query(retrieval: RetrievalResult) -> None:
         {"query": "選課", "backend": "gemini"},
     ],
 )
-def test_ask_rejects_bad_request(retrieval: RetrievalResult, body: dict) -> None:
-    fake = FakeAnswer(retrieval)
-    resp = _client(fake).post("/ask", json=body)
+def test_ask_rejects_bad_request(
+    make_steps: MakeSteps, make_client: MakeClient, read_log, body: dict
+) -> None:
+    steps = make_steps()
+    resp = make_client(steps).post("/ask", json=body)
 
     assert resp.status_code == 422
-    assert fake.calls == []
+    assert steps.calls == []
+    assert read_log() == []  # 沒進到 handler 的請求不寫 log
 
 
 @pytest.mark.parametrize(
-    ("error", "status"),
+    ("error", "status", "detail"),
     [
-        (LLMOutputError("壞掉的 JSON", "raw"), 502),
-        (OllamaError("連不上 Ollama"), 503),
-        (RuntimeError("C:/secret/path 出錯"), 500),
+        (LLMOutputError("壞掉的 JSON", "raw"), 502, "模型回答格式有誤，請再試一次"),
+        (OllamaError("連不上 Ollama"), 503, "模型服務暫時無法使用，請稍後再試"),
+        (RuntimeError("C:/secret/path 出錯"), 500, "系統發生錯誤，請稍後再試"),
     ],
 )
 def test_ask_maps_errors_without_leaking_detail(
-    retrieval: RetrievalResult, error: Exception, status: int
+    make_steps: MakeSteps, make_client: MakeClient, error: Exception, status: int, detail: str
 ) -> None:
-    resp = _client(FakeAnswer(retrieval, error)).post("/ask", json={"query": "選課"})
+    resp = make_client(make_steps(error)).post("/ask", json={"query": "選課"})
 
     assert resp.status_code == status
+    assert resp.json() == {"detail": detail}
     assert str(error) not in resp.text
 
 
-def test_healthz(retrieval: RetrievalResult) -> None:
-    resp = _client(FakeAnswer(retrieval)).get("/healthz")
+def test_context_overflow_is_422_not_503(make_steps: MakeSteps, make_client: MakeClient) -> None:
+    """k 太大塞爆 num_ctx 是使用者輸入超出能力，不是模型服務掛了。"""
+    error = OllamaContextOverflowError("prompt 5707 tokens 超過 num_ctx 4096", 5707)
+    resp = make_client(make_steps(error, fail_after_retrieval=True)).post(
+        "/ask", json={"query": "選課", "k": 20}
+    )
+
+    assert resp.status_code == 422
+    assert "k" in resp.json()["detail"]
+    assert "5707" not in resp.text
+
+
+def test_every_response_has_request_id(make_steps: MakeSteps, make_client: MakeClient) -> None:
+    client = make_client(make_steps())
+
+    ok = client.post("/ask", json={"query": "選課"})
+    bad = client.post("/ask", json={"query": ""})
+
+    ids = [ok.headers[REQUEST_ID_HEADER], bad.headers[REQUEST_ID_HEADER]]
+    assert all(REQUEST_ID.match(i) for i in ids)
+    assert ids[0] != ids[1]
+
+
+def test_ask_logs_success(make_steps: MakeSteps, make_client: MakeClient, read_log) -> None:
+    resp = make_client(make_steps()).post("/ask", json={"query": "選課", "k": 2})
+
+    (record,) = read_log()
+    assert record["type"] == "ask"
+    assert record["endpoint"] == "/ask"
+    assert record["request_id"] == resp.headers[REQUEST_ID_HEADER]
+    assert (record["query"], record["k"], record["status"]) == ("選課", 2, 200)
+    assert Answer.model_validate(record["answer"]).query == "選課"
+    assert record["duration_ms"] >= 0
+    assert "error" not in record
+
+
+def test_ask_logs_error_with_raw_llm_output(
+    make_steps: MakeSteps, make_client: MakeClient, read_log, retrieval: RetrievalResult
+) -> None:
+    """502 時要留下 LLM 原始輸出，之後才能統計是哪種格式錯誤。"""
+    error = LLMOutputError("找不到 JSON", "我覺得答案是……")
+    make_client(make_steps(error, fail_after_retrieval=True)).post("/ask", json={"query": "選課"})
+
+    (record,) = read_log()
+    assert record["status"] == 502
+    assert record["error"] == {
+        "type": "LLMOutputError",
+        "message": "找不到 JSON",
+        "raw": "我覺得答案是……",
+    }
+    assert RetrievalResult.model_validate(record["retrieval"]) == retrieval
+    assert "answer" not in record
+
+
+def test_no_request_log_means_no_files(
+    make_steps: MakeSteps, make_client: MakeClient, log_dir: Path
+) -> None:
+    make_client(make_steps(), with_log=False).post("/ask", json={"query": "選課"})
+    assert not log_dir.exists()
+
+
+def test_healthz(make_steps: MakeSteps, make_client: MakeClient) -> None:
+    resp = make_client(make_steps()).get("/healthz")
     assert resp.json() == {"status": "ok"}
 
 
 def test_static_page_served_without_shadowing_ask(
-    retrieval: RetrievalResult, tmp_path: Path
+    make_steps: MakeSteps, make_client: MakeClient, tmp_path: Path
 ) -> None:
     (tmp_path / "index.html").write_text("<h1>fake-page</h1>", encoding="utf-8")
-    client = _client(FakeAnswer(retrieval), static_dir=tmp_path)
+    client = make_client(make_steps(), static_dir=tmp_path)
 
     assert "fake-page" in client.get("/").text
     assert client.post("/ask", json={"query": "選課"}).status_code == 200
+    assert client.post("/ask/stream", json={"query": "選課"}).status_code == 200
 
 
-def test_no_static_dir_means_api_only(retrieval: RetrievalResult) -> None:
-    assert _client(FakeAnswer(retrieval)).get("/").status_code == 404
+def test_no_static_dir_means_api_only(make_steps: MakeSteps, make_client: MakeClient) -> None:
+    assert make_client(make_steps()).get("/").status_code == 404
 
 
 def test_backend_from_env(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -137,18 +172,29 @@ def test_backend_from_env(monkeypatch: pytest.MonkeyPatch) -> None:
         backend_from_env()
 
 
-def test_default_answer_fn_uses_env_backend(
-    monkeypatch: pytest.MonkeyPatch, retrieval: RetrievalResult
+def test_default_steps_fn_uses_env_backend(
+    monkeypatch: pytest.MonkeyPatch, make_steps: MakeSteps
 ) -> None:
-    calls: list[tuple[str, int, str]] = []
+    fake = make_steps()
+    backends: list[str] = []
 
-    def fake_llm_answer(query: str, k: int = 5, backend: str = "ollama") -> Answer:
-        calls.append((query, k, backend))
-        return _answer(retrieval, query)
+    def fake_answer_steps(query: str, k: int = 5, backend: str = "ollama"):
+        backends.append(backend)
+        return fake(query, k)
 
     monkeypatch.setenv(api_app.BACKEND_ENV, "gemini")
-    monkeypatch.setattr(api_app.llm, "answer", fake_llm_answer)
+    monkeypatch.setattr(api_app.llm, "answer_steps", fake_answer_steps)
     client = TestClient(create_app(static_dir=Path("no-such-dir")))
 
     assert client.post("/ask", json={"query": "選課", "k": 2}).status_code == 200
-    assert calls == [("選課", 2, "gemini")]
+    assert fake.calls == [("選課", 2)]
+    assert backends == ["gemini"]
+
+
+def test_fake_steps_is_lazy_like_answer_steps(make_steps: MakeSteps) -> None:
+    """防呆：假的 steps 要在第一次取值時才記錄呼叫，和真的 answer_steps 一樣。"""
+    steps = make_steps()
+    gen = steps("選課", 1)
+    assert steps.calls == []
+    next(gen)
+    assert steps.calls == [("選課", 1)]

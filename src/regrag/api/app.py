@@ -1,23 +1,28 @@
-"""③ FastAPI：POST /ask 回傳 Answer JSON；有 static/ 時順便提供網頁。
+"""③ FastAPI：POST /ask、/ask/stream、/feedback；有 static/ 時順便提供網頁。
 
-啟動：uv run python -m regrag.api（或 uv run uvicorn regrag.api.app:app）
+啟動：uv run python -m regrag.api
 """
 
 import logging
 import os
-from collections.abc import Callable
+import time
+import uuid
+from collections.abc import Awaitable, Callable, Iterator
 from pathlib import Path
-from typing import get_args
+from typing import Any, get_args
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request, Response
+from fastapi.responses import StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 
 from regrag import llm
+from regrag.api.errors import classify, error_info
+from regrag.api.feedback import FeedbackRequest
+from regrag.api.request_log import RequestLog
+from regrag.api.stream import Outcome, Step, stream_answer
 from regrag.llm.backends import Backend
-from regrag.llm.ollama import OllamaError
-from regrag.llm.parsing import LLMOutputError
-from regrag.schemas import Answer
+from regrag.schemas import Answer, RetrievalResult
 
 logger = logging.getLogger(__name__)
 
@@ -28,12 +33,14 @@ DEFAULT_BACKEND: Backend = "ollama"
 MAX_QUERY_CHARS = 500
 MAX_K = 20
 STATIC_DIR = Path(__file__).parent / "static"
+# 每個回應都帶；前端顯示錯誤時一起顯示，回報問題時拿它 grep request log
+REQUEST_ID_HEADER = "X-Request-ID"
 
-AnswerFn = Callable[[str, int], Answer]
+StepsFn = Callable[[str, int], Iterator[Step]]
 
 
 class AskRequest(BaseModel):
-    """POST /ask 的 body。只在 API 層用，不是模組間合約，所以不放 schemas.py。"""
+    """POST /ask 與 /ask/stream 的 body。只在 API 層用，不是模組間合約，所以不放 schemas.py。"""
 
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
@@ -49,41 +56,117 @@ def backend_from_env() -> Backend:
     return value  # type: ignore[return-value]
 
 
-def _default_answer_fn() -> AnswerFn:
-    backend = backend_from_env()
-
-    def run(query: str, k: int) -> Answer:
-        return llm.answer(query, k=k, backend=backend)
+def _default_steps_fn(backend: Backend) -> StepsFn:
+    def run(query: str, k: int) -> Iterator[Step]:
+        return llm.answer_steps(query, k=k, backend=backend)
 
     return run
 
 
-def create_app(answer_fn: AnswerFn | None = None, static_dir: Path = STATIC_DIR) -> FastAPI:
-    """建 app。測試時傳假的 answer_fn，就不會碰到檢索或 LLM。"""
-    run_answer = answer_fn or _default_answer_fn()
+def create_app(
+    steps_fn: StepsFn | None = None,
+    static_dir: Path = STATIC_DIR,
+    request_log: RequestLog | None = None,
+) -> FastAPI:
+    """建 app。測試時傳假的 steps_fn，就不會碰到檢索或 LLM。
+
+    request_log 為 None 時不寫 log（測試預設如此）；正式啟動由 __main__ 傳入。
+    """
+    backend = None if steps_fn is not None else backend_from_env()
+    run_steps = steps_fn or _default_steps_fn(backend or DEFAULT_BACKEND)
     app = FastAPI(title="ntut-reg-rag", version="0.1.0")
+
+    @app.middleware("http")
+    async def add_request_id(
+        request: Request, call_next: Callable[[Request], Awaitable[Response]]
+    ) -> Response:
+        request.state.request_id = uuid.uuid4().hex
+        response = await call_next(request)
+        response.headers[REQUEST_ID_HEADER] = request.state.request_id
+        return response
+
+    def log_outcome(
+        endpoint: str, req: AskRequest, request_id: str, started: float, outcome: Outcome
+    ) -> None:
+        if outcome.error is not None:
+            err = classify(outcome.error)
+            logger.log(
+                err.log_level,
+                "%s 失敗（%s, request_id=%s）：%s",
+                endpoint,
+                err.status,
+                request_id,
+                outcome.error,
+                exc_info=outcome.error if err.status == 500 else None,
+            )
+        if request_log is None:
+            return
+        record: dict[str, Any] = {
+            "type": "ask",
+            "request_id": request_id,
+            "endpoint": endpoint,
+            "query": req.query,
+            "k": req.k,
+            "status": outcome.status,
+            "duration_ms": round((time.perf_counter() - started) * 1000, 1),
+        }
+        if backend is not None:
+            record["backend"] = backend
+        if outcome.answer is not None:
+            record["answer"] = outcome.answer.model_dump(mode="json")
+        elif outcome.retrieval is not None:
+            record["retrieval"] = outcome.retrieval.model_dump(mode="json")
+        if outcome.error is not None:
+            record["error"] = error_info(outcome.error)
+        request_log.write(record)
 
     @app.get("/healthz")
     def healthz() -> dict[str, str]:
         return {"status": "ok"}
 
-    # 用同步 def：answer() 會卡住等 LLM，FastAPI 會把它丟到 thread pool 跑
+    # 用同步 def：answer_steps 會卡住等 LLM，FastAPI 會把它丟到 thread pool 跑
     @app.post("/ask", response_model=Answer)
-    def ask(req: AskRequest) -> Answer:
+    def ask(req: AskRequest, request: Request) -> Answer:
+        request_id, started = request.state.request_id, time.perf_counter()
+        retrieval: RetrievalResult | None = None
         try:
-            return run_answer(req.query, req.k)
-        except LLMOutputError as e:
-            logger.warning("LLM 輸出無法解析：%s", e)
-            raise HTTPException(502, "模型回答格式有誤，請再試一次") from e
-        except OllamaError as e:
-            logger.error("Ollama 呼叫失敗：%s", e)
-            raise HTTPException(503, "模型服務暫時無法使用，請稍後再試") from e
-        except Exception as e:
-            # 細節只寫進 log，不回給使用者，以免洩漏路徑或設定
-            logger.exception("/ask 發生未預期錯誤")
-            raise HTTPException(500, "系統發生錯誤，請稍後再試") from e
+            for step in run_steps(req.query, req.k):
+                if isinstance(step, RetrievalResult):
+                    retrieval = step
+                else:
+                    answer = step
+                    break
+            else:
+                raise RuntimeError("answer_steps 沒有交出 Answer")
+        except Exception as exc:
+            err = classify(exc)
+            outcome = Outcome(err.status, retrieval=retrieval, error=exc)
+            log_outcome("/ask", req, request_id, started, outcome)
+            raise HTTPException(err.status, err.detail) from exc
+        log_outcome("/ask", req, request_id, started, Outcome(200, answer=answer))
+        return answer
 
-    # 網頁放在 static/；還沒做網頁時只提供 API。要掛在所有路由之後，才不會蓋掉 /ask
+    @app.post("/ask/stream")
+    def ask_stream(req: AskRequest, request: Request) -> StreamingResponse:
+        """先送檢索結果，再送回答。參數錯誤（422）在串流開始前就以一般 HTTP 錯誤回傳。"""
+        request_id, started = request.state.request_id, time.perf_counter()
+
+        def on_done(outcome: Outcome) -> None:
+            log_outcome("/ask/stream", req, request_id, started, outcome)
+
+        events = stream_answer(run_steps(req.query, req.k), request_id, on_done)
+        # 同步 iterator 會被放到 thread pool 逐步取值，不會卡住 event loop
+        return StreamingResponse(
+            events, media_type="text/event-stream", headers={"Cache-Control": "no-cache"}
+        )
+
+    @app.post("/feedback", status_code=204)
+    def feedback(req: FeedbackRequest) -> Response:
+        if request_log is not None:
+            request_log.write({"type": "feedback", **req.model_dump()})
+        return Response(status_code=204)
+
+    # 網頁放在 static/；還沒 build 網頁時只提供 API。要掛在所有路由之後，才不會蓋掉 API
     if static_dir.is_dir():
         app.mount("/", StaticFiles(directory=static_dir, html=True), name="static")
 
