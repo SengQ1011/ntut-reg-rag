@@ -50,7 +50,15 @@ def chapter_and_text(chunk: Chunk) -> str:
 
 # ---- 斷詞 ----
 
-_CJK = "㐀-䶿一-鿿豈-﫿"  # 漢字（含擴充 A、相容漢字）
+# 改了斷詞行為（normalize、_CJK、char/bigram_tokenize、lexicon 的 find_terms／MIN_TERM_LEN
+# 或詞庫的解析規則）就把這個數字 +1。它會寫進索引指紋，舊索引才會被判定過期而重建；
+# 否則查詢用新斷詞、索引用舊斷詞，不會報錯，只是結果變差。
+TOKENIZER_VERSION = 1
+
+# 漢字（含「〇」、擴充 A、相容漢字）。「〇」(U+3007) 不在 CJK 統一漢字區，要另外列，
+# 否則「一〇三學年度」會在「〇」處被切斷
+_CJK = "〇㐀-䶿一-鿿豈-﫿"
+_HAS_CJK = re.compile(f"[{_CJK}]")
 _RUN = re.compile(f"[a-z]+|[0-9]+|[{_CJK}]+")
 
 
@@ -66,6 +74,11 @@ def _runs(text: str) -> list[str]:
 
 def _is_cjk(run: str) -> bool:
     return not run[0].isascii()
+
+
+def has_cjk(text: str) -> bool:
+    """文字裡是否至少有一個漢字。"""
+    return bool(_HAS_CJK.search(text))
 
 
 def char_tokenize(text: str) -> list[str]:
@@ -126,13 +139,17 @@ def score(
 ) -> dict[int, float]:
     """回傳 {doc 編號: 分數}，只含至少命中一個查詢詞的 doc。"""
     scores: dict[int, float] = {}
+    # avgdl、n_docs 是 property，每次讀都會重算；先取出來，不要在迴圈裡讀
+    avgdl = index.avgdl
+    n_docs = index.n_docs
+    doc_lens = index.doc_lens
     for term in query_tokens:
         posting = index.postings.get(term)
         if not posting:
             continue
-        w = idf(index.n_docs, len(posting))
+        w = idf(n_docs, len(posting))
         for doc_id, tf in posting:
-            norm = k1 * (1 - b + b * index.doc_lens[doc_id] / index.avgdl)
+            norm = k1 * (1 - b + b * doc_lens[doc_id] / avgdl)
             scores[doc_id] = scores.get(doc_id, 0.0) + w * tf * (k1 + 1) / (tf + norm)
     return scores
 

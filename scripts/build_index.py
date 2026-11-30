@@ -9,7 +9,7 @@ import time
 
 from regrag.ingest import load_chunks
 from regrag.retrieval.bm25 import DEFAULT_INDEX_DIR
-from regrag.retrieval.presets import PRESET_NAMES, build, save_index
+from regrag.retrieval.presets import PRESET_NAMES, save_index
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -22,7 +22,7 @@ def main(argv: list[str] | None = None) -> None:
     chunks = load_chunks(args.chunks)
     for name in args.preset:
         start = time.perf_counter()
-        path = save_index(build(name, chunks), name, args.index_dir)
+        path = save_index(name, chunks, args.index_dir)
         ms = (time.perf_counter() - start) * 1000
         print(f"{name}: {len(chunks)} chunks → {path}（{ms:.0f} ms）")
 

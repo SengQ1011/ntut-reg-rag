@@ -1,5 +1,6 @@
 """② preset 與索引存取。只用 tests/fixtures 的假資料，索引寫到 tmp_path。"""
 
+import json
 from pathlib import Path
 
 import pytest
@@ -41,7 +42,7 @@ def test_unknown_preset_rejected(chunks):
 @pytest.mark.parametrize("name", presets.PRESET_NAMES)
 def test_save_load_roundtrip(chunks, tmp_path, name):
     built = presets.build(name, chunks)
-    presets.save_index(built, name, tmp_path)
+    presets.save_index(name, chunks, tmp_path)
     index = presets.load_index(name, chunks, tmp_path)
     assert index == built.index
     loaded = presets.load_or_build(name, chunks, tmp_path)
@@ -50,7 +51,7 @@ def test_save_load_roundtrip(chunks, tmp_path, name):
 
 
 def test_stale_index_not_loaded(chunks, tmp_path):
-    presets.save_index(presets.build("bm25", chunks), "bm25", tmp_path)
+    presets.save_index("bm25", chunks, tmp_path)
     changed = [chunks[0].model_copy(update={"text": "改過的條文"}), chunks[1]]
     assert presets.load_index("bm25", changed, tmp_path) is None
     assert presets.load_index("bm25", chunks, tmp_path, k1=2.0) is None
@@ -107,9 +108,69 @@ def test_chapter_not_written_into_chunk(chunks):
 
 
 def test_chapter_change_invalidates_index(chunks, tmp_path):
-    presets.save_index(presets.build("bm25", chunks), "bm25", tmp_path)
+    presets.save_index("bm25", chunks, tmp_path)
     renamed = [chunks[0].model_copy(update={"chapter": "第二章 改名"}), chunks[1]]
     assert presets.load_index("bm25", renamed, tmp_path) is None
     # baseline 不看 chapter，篇章改名不影響它的索引
-    presets.save_index(presets.build("baseline", chunks), "baseline", tmp_path)
+    presets.save_index("baseline", chunks, tmp_path)
     assert presets.load_index("baseline", renamed, tmp_path) is not None
+
+
+# ---- review #10 修正 ----
+
+
+def test_tokenizer_version_invalidates_index(chunks, tmp_path, monkeypatch):
+    """改了斷詞（TOKENIZER_VERSION +1）後，舊索引要被判定過期，不能繼續讀。"""
+    presets.save_index("bm25", chunks, tmp_path)
+    assert presets.load_index("bm25", chunks, tmp_path) is not None
+    monkeypatch.setattr(bm25, "TOKENIZER_VERSION", bm25.TOKENIZER_VERSION + 1)
+    assert presets.load_index("bm25", chunks, tmp_path) is None
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        "[]",  # 合法 JSON，但不是物件
+        '{"fingerprint": "x"}',  # 指紋不對
+    ],
+)
+def test_wrong_shape_index_not_loaded(chunks, tmp_path, content):
+    presets.index_path(tmp_path, "bm25").write_text(content, encoding="utf-8")
+    assert presets.load_index("bm25", chunks, tmp_path) is None
+
+
+@pytest.mark.parametrize(
+    "broken",
+    [
+        {"postings": None},  # postings 型別錯
+        {"doc_lens": [1]},  # 文件數和 chunks 不一致
+        {"postings": {"學": [["x", 1]]}},  # 內容無法轉成整數
+    ],
+)
+def test_missing_or_bad_fields_not_loaded(chunks, tmp_path, broken):
+    """指紋正確但欄位缺漏或型別不對：回傳 None 讓 search() 重建，而不是丟 KeyError／TypeError。"""
+    path = presets.save_index("bm25", chunks, tmp_path)
+    data = json.loads(path.read_text(encoding="utf-8"))
+    data.update(broken)
+    path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    assert presets.load_index("bm25", chunks, tmp_path) is None
+    assert presets.load_or_build("bm25", chunks, tmp_path).search("加退選").hits
+
+
+def test_missing_postings_field_not_loaded(chunks, tmp_path):
+    path = presets.save_index("bm25", chunks, tmp_path)
+    data = json.loads(path.read_text(encoding="utf-8"))
+    del data["postings"]
+    path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    assert presets.load_index("bm25", chunks, tmp_path) is None
+
+
+def test_save_index_builds_with_its_own_preset(chunks, tmp_path):
+    """save_index 只收 preset 名稱、自己建索引，存的內容一定和名稱相符。"""
+    for name in presets.PRESET_NAMES:
+        presets.save_index(name, chunks, tmp_path)
+        assert presets.load_index(name, chunks, tmp_path) == presets.build(name, chunks).index
+    # 兩種設定的索引確實不同（bm25 有 bigram，baseline 只有單字）
+    bm25_terms = presets.load_index("bm25", chunks, tmp_path).postings
+    base_terms = presets.load_index("baseline", chunks, tmp_path).postings
+    assert "加退" in bm25_terms and "加退" not in base_terms

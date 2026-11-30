@@ -6,7 +6,7 @@
 - baseline：kickoff 規定的對照組。漢字單字切分、不加詞庫、只索引條文內容。
 
 索引存成 JSON（index/{preset}.json），附「指紋」：索引用的文字（條文＋篇章名）、詞庫內容、
-斷詞設定、k1、b
+斷詞設定與斷詞版本（bm25.TOKENIZER_VERSION）、k1、b
 任何一項變了，指紋就不同，load_or_build() 會改為現場重建，不會讀到過期的索引。
 """
 
@@ -16,6 +16,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
+from regrag.retrieval import bm25 as _bm25
 from regrag.retrieval.bm25 import (
     K1,
     B,
@@ -62,7 +63,9 @@ PRESET_NAMES = ("bm25", "baseline")
 
 def fingerprint(preset: Preset, chunks: Sequence[Chunk], k1: float, b: float) -> str:
     h = hashlib.sha256()
-    h.update(json.dumps([INDEX_FORMAT, preset.signature, k1, b], ensure_ascii=False).encode())
+    # 斷詞版本用 _bm25.TOKENIZER_VERSION 在呼叫當下讀取（測試可以 monkeypatch）
+    head = [INDEX_FORMAT, _bm25.TOKENIZER_VERSION, preset.signature, k1, b]
+    h.update(json.dumps(head, ensure_ascii=False).encode())
     for c in chunks:
         h.update(json.dumps([c.chunk_id, preset.doc_text(c)], ensure_ascii=False).encode())
     return h.hexdigest()
@@ -80,13 +83,16 @@ def index_path(index_dir: str | Path, name: str) -> Path:
 
 
 def save_index(
-    retriever: BM25Retriever, name: str, index_dir: str | Path, k1: float = K1, b: float = B
+    name: str, chunks: Sequence[Chunk], index_dir: str | Path, k1: float = K1, b: float = B
 ) -> Path:
-    preset = make_preset(name)
+    """依 preset 名稱自己建索引再存檔。不收外部傳入的檢索器，
+    避免把 A 設定建的索引存成 B 設定的檔名（指紋只看名稱，對不出來）。
+    """
+    retriever = build(name, chunks, k1, b)
     data = {
         "format": INDEX_FORMAT,
         "preset": name,
-        "fingerprint": fingerprint(preset, retriever.chunks, k1, b),
+        "fingerprint": fingerprint(make_preset(name), retriever.chunks, k1, b),
         "chunk_ids": [c.chunk_id for c in retriever.chunks],
         "doc_lens": retriever.index.doc_lens,
         "postings": retriever.index.postings,
@@ -102,7 +108,7 @@ def save_index(
 def load_index(
     name: str, chunks: Sequence[Chunk], index_dir: str | Path, k1: float = K1, b: float = B
 ) -> InvertedIndex | None:
-    """指紋相符才回傳索引；檔案不存在、格式不對或過期都回傳 None。"""
+    """指紋相符才回傳索引；檔案不存在、不是 JSON、欄位不對或過期都回傳 None（由呼叫端重建）。"""
     path = index_path(index_dir, name)
     if not path.exists():
         return None
@@ -110,10 +116,18 @@ def load_index(
         data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
+    if not isinstance(data, dict):
+        return None
     if data.get("fingerprint") != fingerprint(make_preset(name), chunks, k1, b):
         return None
-    postings = {t: [(d, tf) for d, tf in p] for t, p in data["postings"].items()}
-    return InvertedIndex(postings=postings, doc_lens=list(data["doc_lens"]))
+    try:
+        postings = {t: [(int(d), int(tf)) for d, tf in p] for t, p in data["postings"].items()}
+        doc_lens = [int(n) for n in data["doc_lens"]]
+    except (KeyError, TypeError, ValueError, AttributeError):
+        return None
+    if len(doc_lens) != len(chunks):
+        return None
+    return InvertedIndex(postings=postings, doc_lens=doc_lens)
 
 
 def load_or_build(

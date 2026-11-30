@@ -106,3 +106,26 @@ def test_expansion_only_on_query_side(lex, chunks):
     assert [c.text for c in r.chunks] == before
     # 索引裡沒有被擴展出來的口語詞
     assert "被當" not in r.index.postings
+
+
+# ---- review #10 修正 ----
+
+
+def test_expander_dedupes_targets():
+    """「被當掉」同時命中「被當」「當掉」，「不及格」只能接一次（否則權重變兩倍）。"""
+    lex = lx.parse_lexicon(["被當 => 不及格", "當掉 => 不及格"])
+    assert lx.make_expander(lex)("被當掉怎麼辦") == "被當掉怎麼辦 不及格"
+
+
+def test_expander_keeps_order_of_distinct_targets():
+    lex = lx.parse_lexicon(["被當 => 不及格", "一半 => 二分之一", "當掉 => 不及格"])
+    assert lx.make_expander(lex)("被當掉一半") == "被當掉一半 不及格 二分之一"
+
+
+def test_alnum_only_terms_not_added():
+    """純英數的詞基本斷詞已整段切成一個詞，再收進校務詞會被算兩次。"""
+    lex = lx.parse_lexicon(["toeic", "550", "ＴＯＥＩＣ門檻", "英檢 => toeic"])
+    assert lex.terms == {"toeic門檻"}
+    assert lex.synonyms["英檢"] == ("toeic",)  # 口語擴展的目標仍可是英數
+    tok = lx.make_tokenizer(lex)
+    assert tok("toeic 550").count("toeic") == 1

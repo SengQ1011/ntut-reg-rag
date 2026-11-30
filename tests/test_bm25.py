@@ -44,6 +44,14 @@ def test_bigram_tokenize():
     assert bigram_tokenize("休學期，ok") == ["休", "學", "期", "休學", "學期", "ok"]
 
 
+def test_ling_is_cjk():
+    """「〇」(U+3007) 不在 CJK 統一漢字區，要算漢字，「一〇三」不能被切斷。"""
+    assert bigram_tokenize("一〇三學年") == [
+        "一", "〇", "三", "學", "年", "一〇", "〇三", "三學", "學年",
+    ]  # fmt: skip
+    assert bm25.has_cjk("〇") and not bm25.has_cjk("toeic 550")
+
+
 def test_tokenize_punctuation_only():
     assert char_tokenize("，。！？ ") == []
     assert bigram_tokenize("，。！？ ") == []

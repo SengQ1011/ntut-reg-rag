@@ -2,9 +2,10 @@
 
 詞庫只影響建索引／查詢用的詞，不會改動 Chunk.text。兩種用途：
 
-1. 校務詞（三字以上）：bigram 只能表示兩字，像「加退選」「二分之一」這種長詞會被拆散。
+1. 校務詞（三字以上、含漢字）：bigram 只能表示兩字，像「加退選」「二分之一」這種長詞會被拆散。
    斷詞時把文中出現的校務詞整個加成一個額外的詞，讓完整詞比對拿到較高分。
-   兩字以下的詞 bigram 已經涵蓋，不重複加，避免同一個詞被算兩次。
+   兩字以下的詞 bigram 已經涵蓋；純英數的詞（toeic、550）基本斷詞已經整段切成一個詞。
+   這兩種都不收，避免同一個詞被算兩次。
 2. 口語對照（只用在查詢端）：學生說「被當」，條文寫「不及格」。查詢含左邊的詞時，
    把右邊的校規用詞接在查詢後面再斷詞。條文用詞不同要靠這裡解決，不是改資料。
 
@@ -18,16 +19,23 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from regrag.retrieval.bm25 import Tokenizer, bigram_tokenize, normalize
+from regrag.retrieval.bm25 import Tokenizer, bigram_tokenize, has_cjk, normalize
 
 SYNONYM_SEP = "=>"
 MIN_TERM_LEN = 3  # 兩字以下 bigram 已涵蓋
+
+
+def _is_term(word: str) -> bool:
+    """可以當校務詞：至少三字且含漢字（純英數基本斷詞已涵蓋）。"""
+    return len(word) >= MIN_TERM_LEN and has_cjk(word)
+
+
 DEFAULT_PATH = Path(__file__).with_name("userdict.txt")
 
 
 @dataclass(frozen=True)
 class Lexicon:
-    terms: frozenset[str] = frozenset()  # 校務詞（normalize 後，皆 >= MIN_TERM_LEN 字）
+    terms: frozenset[str] = frozenset()  # 校務詞（normalize 後，皆符合 _is_term）
     # 口語詞 → 校規用詞（皆 normalize 後）
     synonyms: dict[str, tuple[str, ...]] = field(default_factory=dict)
 
@@ -50,10 +58,10 @@ def parse_lexicon(lines: list[str]) -> Lexicon:
                 raise ValueError(f"詞庫第 {lineno} 行格式錯誤：{raw!r}")
             synonyms[normalize(left)] = synonyms.get(normalize(left), ()) + targets
             # 校規用詞本身若夠長，也當校務詞
-            terms.update(t for t in targets if len(t) >= MIN_TERM_LEN)
+            terms.update(t for t in targets if _is_term(t))
         elif len(line.split()) != 1:
             raise ValueError(f"詞庫第 {lineno} 行一行只能放一個詞：{raw!r}")
-        elif len(normalize(line)) >= MIN_TERM_LEN:
+        elif _is_term(normalize(line)):
             terms.add(normalize(line))
     return Lexicon(terms=frozenset(terms), synonyms=synonyms)
 
@@ -83,11 +91,18 @@ def make_tokenizer(lexicon: Lexicon, base: Tokenizer = bigram_tokenize) -> Token
 
 
 def make_expander(lexicon: Lexicon) -> Callable[[str], str]:
-    """查詢含口語詞時，把對應的校規用詞接在後面。只用在查詢端，不用在條文。"""
+    """查詢含口語詞時，把對應的校規用詞接在後面。只用在查詢端，不用在條文。
+
+    擴展出來的詞會去重：「被當掉」同時命中「被當」和「當掉」，「不及格」只接一次，
+    否則它的權重會變成兩倍。
+    已知限制：用子字串比對，「我當了助教」也會補上「不及格」。等 dev set 失敗題再決定
+    要加邊界判斷還是拿掉容易誤判的詞。
+    """
 
     def expand(query: str) -> str:
         q = normalize(query)
-        extra = [t for word, targets in lexicon.synonyms.items() if word in q for t in targets]
+        hits = (t for word, targets in lexicon.synonyms.items() if word in q for t in targets)
+        extra = list(dict.fromkeys(hits))
         return " ".join([query, *extra]) if extra else query
 
     return expand
