@@ -122,6 +122,7 @@ def _build_doc_chunks(
                     "amended_date": parsed.amended_date,
                     "applies_to": applies_to,
                     "raw_sha256": snapshot.sha256,
+                    "chapter": art.chapter,
                 }
             )
         )
@@ -167,7 +168,7 @@ def build_chunks(
     output_path.parent.mkdir(parents=True, exist_ok=True)
     with open(output_path, "w", encoding="utf-8", newline="\n") as f:
         for chunk in all_chunks:
-            payload = chunk.model_dump(mode="json", exclude={"chapter", "refs"})
+            payload = chunk.model_dump(mode="json", exclude={"refs"})
             f.write(json.dumps(payload, ensure_ascii=False) + "\n")
 
     return BuildSummary(

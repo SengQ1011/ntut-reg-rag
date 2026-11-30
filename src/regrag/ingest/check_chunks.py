@@ -1,4 +1,7 @@
-"""對 data/chunks.jsonl 執行全量一致性檢查：原文子字串、chunk_id 唯一、條號連續與雜湊一致。"""
+"""對 data/chunks.jsonl 執行全量一致性檢查。
+
+涵蓋逐條原文、chunk_id 唯一、條號連續、篇章歸屬與雜湊一致。
+"""
 
 import argparse
 import hashlib
@@ -14,6 +17,8 @@ from regrag.ingest.parse_pdf import ParsedDocument, parse_pdf
 from regrag.schemas import Chunk
 
 _ART_ID_RE = re.compile(r"#art(\d+)(?:-(\d+))?$")
+# 不共用切條程式的標題規則，避免同一個錯誤同時通過
+_HEADING_RE = re.compile(r"^第[^條篇章]{1,9}([篇章])(?:\s|$)")
 
 
 def _parse_chunk_num(chunk_id: str) -> tuple[int, int] | None:
@@ -21,6 +26,10 @@ def _parse_chunk_num(chunk_id: str) -> tuple[int, int] | None:
     if not match:
         return None
     return int(match.group(1)), int(match.group(2) or 0)
+
+
+def _bare(text: str) -> str:
+    return re.sub(r"\s+", "", text)
 
 
 def check_sequence(
@@ -73,6 +82,75 @@ def check_sequence(
     return errors
 
 
+def _heading_pattern(article_no: str) -> re.Pattern[str]:
+    if article_no.endswith("點"):
+        return re.compile(rf"^{article_no[1:-1]}\s*、")
+    return re.compile(r"\s*".join(map(re.escape, article_no)) + r"(?=\s|$)")
+
+
+def _is_heading_of(line: str, chunk: Chunk) -> bool:
+    match = _heading_pattern(chunk.article_no).match(line)
+    if not match:
+        return False
+    rest, text = _bare(line[match.end() :]), _bare(chunk.text)
+    return rest.startswith(text) or text.startswith(rest)
+
+
+def check_texts(parsed: ParsedDocument, chunks: list[Chunk]) -> list[str]:
+    """比對同一部法規各條的 text 與原文，每條最多回報一筆。
+
+    依序檢查：是全文子字串；去空白後等於接行前原文的同一條；
+    含換行等於解析結果的同一條。
+    """
+    errors: list[str] = []
+    flat_full = _bare(parsed.text)
+    doc_id = chunks[0].doc_id
+    raw_texts = {a.chunk_id: a.text for a in chunk_text(parsed.raw_text, doc_id).articles}
+    final_texts = {a.chunk_id: a.text for a in chunk_text(parsed.text, doc_id).articles}
+    for chunk in chunks:
+        raw = raw_texts.get(chunk.chunk_id)
+        final = final_texts.get(chunk.chunk_id)
+        if _bare(chunk.text) not in flat_full:
+            errors.append(f"{chunk.chunk_id}: text 不是解析後全文的子字串")
+        elif raw is not None and _bare(chunk.text) != _bare(raw):
+            errors.append(f"{chunk.chunk_id}: text 與接行前原文的同一條不符")
+        elif final is not None and chunk.text != final:
+            errors.append(f"{chunk.chunk_id}: text 的換行或空白與解析結果不符")
+    return errors
+
+
+def check_chapters(raw_text: str, chunks: list[Chunk]) -> list[str]:
+    """由接行前原文的標題順序推出各條所屬篇章，與 chapter 逐條比對，忽略空白差異。
+
+    chunks 須為同一部法規且依原文順序排列。標題行的內文須與該條開頭相符，
+    避免把折行到行首的引用當成標題。
+    """
+    errors: list[str] = []
+    part, chapter = "", ""
+    pending = iter(chunks)
+    current = next(pending, None)
+    for line in (ln.strip() for ln in raw_text.splitlines()):
+        if current is None:
+            break
+        heading = _HEADING_RE.match(line)
+        if heading and heading.group(1) == "篇":
+            part, chapter = line, ""
+        elif heading:
+            chapter = line
+        elif _is_heading_of(line, current):
+            expected = _bare(part + chapter)
+            actual = _bare(current.chapter or "")
+            if actual != expected:
+                errors.append(
+                    f"{current.chunk_id}: chapter 應為「{expected or None}」，"
+                    f"實際為「{actual or None}」"
+                )
+            current = next(pending, None)
+    if current is not None:
+        errors.append(f"{current.chunk_id}: 原文找不到條標題，無法核對此條起的 chapter")
+    return errors
+
+
 def check_chunks(
     chunks_path: Path = Path("data/chunks.jsonl"),
     manifest_path: Path = Path("data/manifest.csv"),
@@ -112,11 +190,7 @@ def check_chunks(
                 errors.append(f"{chunk.chunk_id}: raw_sha256 與快照檔不符")
 
         parsed = parser(snapshot.path)
-        flat_full = re.sub(r"\s+", "", parsed.text)
-        for chunk in doc_chunks:
-            flat_chunk = re.sub(r"\s+", "", chunk.text)
-            if flat_chunk not in flat_full:
-                errors.append(f"{chunk.chunk_id}: text 不是解析後全文的子字串")
+        errors.extend(check_texts(parsed, doc_chunks))
 
         # 以接行前原文切條作為獨立基準，偵測接行造成的漏切（含之N與末條）
         raw_chunked = chunk_text(parsed.raw_text, doc_id)
@@ -130,6 +204,7 @@ def check_chunks(
             errors.append(f"{doc_id}: 多出非預期條文 {', '.join(extra_ids)}")
 
         errors.extend(check_sequence(doc_id, emitted_ids, raw_chunked.deleted))
+        errors.extend(check_chapters(parsed.raw_text, doc_chunks))
 
     return errors
 
@@ -161,7 +236,7 @@ def main(argv: list[str] | None = None) -> int:
         for err in errors:
             print(f"  - {err}")
         return 1
-    print("全量檢查通過：chunk_id 無重複、雜湊一致、全數為原文子字串、條號無漏切且連續。")
+    print("全量檢查通過：chunk_id 無重複、雜湊一致、逐條與原文一致、條號無漏切且連續、篇章一致。")
     return 0
 
 

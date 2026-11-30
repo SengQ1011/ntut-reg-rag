@@ -1,4 +1,4 @@
-"""測試 regrag.ingest.check 的原文子字串、漏切、雜湊、chunk_id 唯一性與條號連續檢查。"""
+"""測試 regrag.ingest.check_chunks 的逐條原文、漏切、雜湊、chunk_id、條號與篇章檢查。"""
 
 import csv
 import hashlib
@@ -6,8 +6,14 @@ import json
 from datetime import date
 from pathlib import Path
 
+from regrag.ingest import load_chunks
 from regrag.ingest.build import build_chunks
-from regrag.ingest.check import check_chunks, check_sequence
+from regrag.ingest.check_chunks import (
+    check_chapters,
+    check_chunks,
+    check_sequence,
+    check_texts,
+)
 from regrag.ingest.parse_pdf import ParsedDocument
 
 FIXTURES_DIR = Path(__file__).parent / "fixtures"
@@ -150,6 +156,85 @@ def test_check_chunks_detects_modified_text_duplicate_id_and_missing_snapshot(
     (raw_dir / "fake-regulations" / "20261129.pdf").unlink()
     missing_errors = check_chunks(chunks_path, man_path, raw_dir, parser=_fake_parser)
     assert any("找不到對應本地快照" in e for e in missing_errors)
+
+
+def test_check_texts_detects_empty_swapped_truncated_and_lost_newline(tmp_path: Path) -> None:
+    _, _, raw_dir, chunks_path = _setup_fake_env(tmp_path)
+    parsed = _fake_parser(raw_dir / "fake-regulations" / "20261129.pdf")
+    chunks = load_chunks(chunks_path)
+    assert check_texts(parsed, chunks) == []
+
+    def errors_with(index: int, text: str) -> list[str]:
+        changed = list(chunks)
+        changed[index] = chunks[index].model_copy(update={"text": text})
+        return check_texts(parsed, changed)
+
+    other = ["fake-regulations#art2: text 與接行前原文的同一條不符"]
+    assert errors_with(1, "") == other
+    assert errors_with(1, chunks[0].text) == other
+    assert errors_with(1, chunks[1].text[:5]) == other
+    assert errors_with(1, chunks[1].text.replace("\n", "")) == [
+        "fake-regulations#art2: text 的換行或空白與解析結果不符"
+    ]
+
+    # 接行時漏字，解析結果與 chunk 同錯仍要由接行前原文抓到
+    short = chunks[1].text[:-2]
+    lossy = ParsedDocument(
+        text=parsed.text.replace(chunks[1].text, short),
+        raw_text=parsed.raw_text,
+        amended_date=None,
+        issues=[],
+    )
+    cut = [chunks[1].model_copy(update={"text": short})]
+    assert check_texts(lossy, cut) == other
+
+
+def test_check_chunks_detects_missing_and_stale_chapter(tmp_path: Path) -> None:
+    _, man_path, raw_dir, chunks_path = _setup_fake_env(tmp_path)
+    rows = [json.loads(ln) for ln in chunks_path.read_text(encoding="utf-8").splitlines()]
+    # 漏抽第一條的篇名，並讓換篇後的末條沿用上一篇的章
+    rows[0]["chapter"] = None
+    rows[-1]["chapter"] = "第三篇 附則 第一章 入學與選課"
+    chunks_path.write_text(
+        "\n".join(json.dumps(r, ensure_ascii=False) for r in rows) + "\n", encoding="utf-8"
+    )
+
+    errors = check_chunks(chunks_path, man_path, raw_dir, parser=_fake_parser)
+    assert errors == [
+        "fake-regulations#art1: chapter 應為「第一篇總則」，實際為「None」",
+        "fake-regulations#art6: chapter 應為「第三篇附則」，實際為「第三篇附則第一章入學與選課」",
+    ]
+
+
+def test_check_chapters_ignores_inline_reference_and_handles_spaces_and_points(
+    tmp_path: Path,
+) -> None:
+    _, _, _, chunks_path = _setup_fake_env(tmp_path)
+    base = load_chunks(chunks_path)[0]
+    second = base.model_copy(
+        update={
+            "text": "施行。",
+            "chunk_id": "fake-regulations#art2",
+            "article_no": "第二條",
+            "chapter": "第二章 附則",
+        }
+    )
+    first = base.model_copy(update={"text": "依\n第二條規定辦理。", "chapter": "第 一 章 總  則"})
+    raw = "第 一 章 總 則\n第 一 條 依\n第二條規定辦理。\n第二章 附則\n第 二 條 施行。"
+    assert check_chapters(raw, [first, second]) == []
+
+    # 引用折行到行首且後面是空白，內文不符就不是標題
+    wrapped = "第 一 章 總 則\n第 一 條 依\n第二條 及細則辦理。\n第二章 附則\n第 二 條 施行。"
+    wrapped_first = first.model_copy(update={"text": "依\n第二條 及細則辦理。"})
+    assert check_chapters(wrapped, [wrapped_first, second]) == []
+
+    point = base.model_copy(
+        update={"text": "本要點依法訂定。", "article_no": "第一點", "chapter": None}
+    )
+    assert check_chapters("一、本要點依法訂定。", [point]) == []
+    assert check_chapters("沒有標題", [point]) == [
+        "fake-regulations#art1: 原文找不到條標題，無法核對此條起的 chapter"
+    ]
 
 
 def test_check_sequence_detects_gaps_sub_gaps_and_nonzero_start() -> None:

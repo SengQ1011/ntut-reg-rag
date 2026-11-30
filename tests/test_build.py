@@ -162,7 +162,18 @@ def test_build_chunks_filters_mvp_uses_latest_main_and_is_deterministic(tmp_path
     assert chunks[0].amended_date == date(2025, 6, 1)
     assert chunks[0].applies_to is None
     assert chunks[-1].applies_to == "114學年度起入學"
-    assert '"chapter"' not in out1.read_text(encoding="utf-8")
+    assert [c.chapter for c in chunks] == [
+        "第一篇 總則",
+        "第一篇 總則",
+        "第二篇 大學部 第一章 入學與選課",
+        "第二篇 大學部 第一章 入學與選課",
+        "第二篇 大學部 第一章 入學與選課",
+        "第三篇 附則",
+        None,
+        None,
+        None,
+    ]
+    assert '"chapter": null' in out1.read_text(encoding="utf-8")
     assert '"refs"' not in out1.read_text(encoding="utf-8")
 
     # doc_ids 篩選只輸出指定法規
