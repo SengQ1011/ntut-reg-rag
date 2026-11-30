@@ -42,7 +42,7 @@ _ASCII_ALNUM_RE = re.compile(r"[A-Za-z0-9]")
 _ASCII_ALPHA_RE = re.compile(r"[A-Za-z]")
 
 _BODY_START_RE = re.compile(r"(?m)^\s*(?:第\s*[一1]\s*條|一\s*、|壹)")
-_DATE_NUM = r"[0-9０-９]{1,3}|[元一二三四五六七八九十]{1,4}"
+_DATE_NUM = r"[0-9０-９]{1,3}|[元一二三四五六七八九十百零]{1,7}"
 _ROC_DATE_RE = re.compile(rf"({_DATE_NUM})[年.]({_DATE_NUM})[月年.]({_DATE_NUM})日?")
 _APPROVAL_RE = re.compile(r".{0,12}(?:教育部|臺|台|科[技會]部?)?.{0,20}(?:字第|函)")
 _CROSS_ARTICLE_APPLIES_RE = re.compile(

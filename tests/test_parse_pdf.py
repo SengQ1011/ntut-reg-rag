@@ -193,6 +193,16 @@ def test_extract_amended_date_head_only_and_tail_ignoring_approval() -> None:
     assert extract_amended_date(with_tail) == date(2026, 6, 2)
 
 
+def test_extract_amended_date_parses_chinese_hundred_years() -> None:
+    text = "假想辦法\n中華民國一百一十二年十二月三十一日 校務會議通過\n第一條 內容。"
+    assert extract_amended_date(text) == date(2023, 12, 31)
+    short = "假想辦法\n中華民國九十九年六月一日 校務會議通過\n第一條 內容。"
+    assert extract_amended_date(short) == date(2010, 6, 1)
+    # 範例文件的佔位符不是日期
+    placeholder = "假想辦法\n中華民國 114 年○月○日 校務會議通過\n第一條 內容。"
+    assert extract_amended_date(placeholder) is None
+
+
 def test_extract_amended_date_returns_none_when_missing() -> None:
     assert extract_amended_date("假想說明\n第一條 沒有沿革日期。") is None
 
