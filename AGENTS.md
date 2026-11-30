@@ -24,7 +24,7 @@
 - 測試：uv run pytest
 - 重建索引（未實作）：uv run python scripts/build_index.py
 - 問答（未實作）：uv run python -m regrag.ask "問題"
-- 評估（未實作）：uv run python -m regrag.evaluation.run_eval --run eval/runs/xxx.trec
+- 評估：uv run python -m regrag.evaluation.run_eval --run eval/runs/xxx.trec [--qrels eval/dev.qrels] [--per-query]
 
 ## 程式風格
 - 型別標註、函式短小、中文註解可以。不確定的地方直接問，不要自己猜。
