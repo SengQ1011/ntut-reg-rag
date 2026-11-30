@@ -1,5 +1,5 @@
 # ntut-reg-rag
-北科大校規問答 RAG。Python 3.11，用 uv 管理套件。
+北科大校規問答 RAG。Python 3.11，用 uv 管理套件；網頁在 web/（Vite + React + TypeScript，用 npm）。
 
 ## 規則
 - 模組之間只透過 src/regrag/schemas.py 的型別與 load_chunks / search / answer 互叫：
@@ -19,12 +19,26 @@
 - 不要把 API key 寫進程式，一律讀環境變數（.env 已在 .gitignore）。
 - 交付前執行：uv run ruff check . && uv run ruff format . && uv run pytest
 
+## 網頁（web/）
+- API 型別由 `npm run gen:api` 從 FastAPI 的 OpenAPI 產生到 web/src/api/schema.gen.ts，
+  不要手寫或手改。改了 API 的 request／response 就重新產生並一起 commit（CI 會檢查）。
+  只有 OpenAPI 描述不了的 SSE 事件外殼手寫在 web/src/api/types.ts，要和 src/regrag/api/stream.py 一致。
+- 新函式與元件要有 Vitest 測試（*.test.ts／*.test.tsx 放在同一個資料夾）；
+  一律 mock fetch，不連後端、不呼叫 LLM。假資料放 web/src/api/fixtures.ts，id 同樣以 `fake-` 開頭。
+- web/src/components/ui/ 是 shadcn 產生的元件，用 `npx shadcn@latest add <名稱>` 加，盡量不手改。
+- build 產物在 src/regrag/api/static/，不進 git。
+- 交付前執行：cd web && npm run lint && npm run format && npm run typecheck && npm test
+
 ## 常用指令（標「未實作」的等對應模組完成）
 - 安裝：uv sync
 - 測試：uv run pytest
 - 重建索引（未實作）：uv run python scripts/build_index.py
 - 問答（未實作）：uv run python -m regrag.ask "問題"
 - 評估（未實作）：uv run python -m regrag.evaluation.run_eval --run eval/runs/xxx.trec
+- 啟動 API（含 build 好的網頁）：uv run python -m regrag.api（request log 寫到 logs/）
+- 網頁開發：先啟動 API，再 cd web && npm install && npm run dev（/ask 等請求會轉給 :8000）
+- 網頁 build：cd web && npm run build，之後 uv run python -m regrag.api 就能直接開網頁
+- 重新產生 API 型別：cd web && npm run gen:api
 
 ## 程式風格
 - 型別標註、函式短小、中文註解可以。不確定的地方直接問，不要自己猜。
