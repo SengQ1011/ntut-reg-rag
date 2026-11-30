@@ -2,3 +2,5 @@
 data/raw/** binary
 # 下載程式以 LF 附加列
 data/manifest.csv text eol=lf
+# build 固定輸出 LF，換行轉換會讓 sha256 對不上
+data/chunks.jsonl text eol=lf
