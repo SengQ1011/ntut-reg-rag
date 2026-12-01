@@ -63,3 +63,32 @@ def test_prompt_includes_chapter_when_present(retrieval: RetrievalResult):
     prompt = build_prompt(retrieval.query, retrieval.hits)
     assert f"[1] （測試）學則 第1條（篇章：{with_chapter.chunk.chapter}）\n" in prompt
     assert "[2] （測試）選課辦法 第3條\n" in prompt
+
+
+def test_prompt_can_omit_chapter(retrieval: RetrievalResult):
+    # 有無 chapter 的端到端比較：② 換索引時，③ 也要能關掉 prompt 裡的篇章名
+    with_chapter = retrieval.hits[0].chunk
+    prompt = build_prompt(retrieval.query, retrieval.hits, include_chapter=False)
+    assert with_chapter.chapter not in prompt
+    assert "篇章：" not in prompt
+    assert f"[1] （測試）學則 第1條\n{with_chapter.text}" in prompt
+
+
+def test_prompt_forbids_guessing_numbers_from_missing_appendix(retrieval: RetrievalResult):
+    # 附表、附件沒收進 chunks（例如英檢分數對照表），模型不可自己補分數或金額
+    prompt = build_prompt(retrieval.query, retrieval.hits)
+    assert "附表" in prompt
+    assert "不要自己推測" in prompt
+
+
+def test_appendix_rule_has_no_real_threshold_example(retrieval: RetrievalResult):
+    # 範例寫真實門檻（例如 CEFR B1），條文是 B2／C1 時 8B 可能照抄
+    prompt = build_prompt(retrieval.query, retrieval.hits)
+    assert "CEFR" not in prompt
+
+
+def test_appendix_rule_without_standard_is_not_refusal(retrieval: RetrievalResult):
+    # 條文只寫「詳如附表」時沒有標準可寫，要說明規定在附表並引用，不可和拒答規則衝突
+    prompt = build_prompt(retrieval.query, retrieval.hits)
+    assert "條文沒寫標準" in prompt
+    assert "不算拒答" in prompt
