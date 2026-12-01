@@ -4,6 +4,7 @@
 """
 
 import argparse
+import csv
 import hashlib
 import re
 from collections import defaultdict
@@ -80,6 +81,12 @@ def check_sequence(
     if missing:
         errors.append(f"{doc_id}: 條號跳號，缺少 {', '.join(missing)}")
     return errors
+
+
+def load_mvp_doc_ids(inventory_path: Path) -> set[str]:
+    """讀取盤點表，回傳 priority=MVP 的 doc_id 集合。"""
+    with open(inventory_path, encoding="utf-8", newline="") as f:
+        return {row["doc_id"] for row in csv.DictReader(f) if row.get("priority") == "MVP"}
 
 
 def _heading_pattern(article_no: str) -> re.Pattern[str]:
@@ -217,15 +224,17 @@ def main(argv: list[str] | None = None) -> int:
     argp.add_argument("--chunks", type=Path, default=Path("data/chunks.jsonl"))
     argp.add_argument("--manifest", type=Path, default=Path("data/manifest.csv"))
     argp.add_argument("--raw-dir", type=Path, default=Path("data/raw"))
+    argp.add_argument("--inventory", type=Path, default=Path("data/inventory.csv"))
     argp.add_argument("--v0", action="store_true", help="檢查是否涵蓋 v0 全部 6 份法規")
     argp.add_argument("--doc-ids", nargs="+", help="檢查是否涵蓋指定的 doc_id 清單")
     args = argp.parse_args(argv)
 
-    expected: set[str] | None = None
     if args.v0:
         expected = set(V0_DOC_IDS)
     elif args.doc_ids:
         expected = set(args.doc_ids)
+    else:
+        expected = load_mvp_doc_ids(args.inventory)
 
     errors = check_chunks(
         chunks_path=args.chunks,
@@ -238,9 +247,7 @@ def main(argv: list[str] | None = None) -> int:
         for err in errors:
             print(f"  - {err}")
         return 1
-    print(
-        "全量檢查通過：chunk_id 無重複、雜湊一致、text 與解析結果一致、條號無漏切且連續、篇章一致。"
-    )
+    print("全量檢查通過：chunk_id 無重複、雜湊一致、text 與解析結果一致、條號無漏切且連續、篇章一致。")
     return 0
 
 
