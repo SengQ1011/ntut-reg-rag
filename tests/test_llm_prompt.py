@@ -79,3 +79,16 @@ def test_prompt_forbids_guessing_numbers_from_missing_appendix(retrieval: Retrie
     prompt = build_prompt(retrieval.query, retrieval.hits)
     assert "附表" in prompt
     assert "不要自己推測" in prompt
+
+
+def test_appendix_rule_has_no_real_threshold_example(retrieval: RetrievalResult):
+    # 範例寫真實門檻（例如 CEFR B1），條文是 B2／C1 時 8B 可能照抄
+    prompt = build_prompt(retrieval.query, retrieval.hits)
+    assert "CEFR" not in prompt
+
+
+def test_appendix_rule_without_standard_is_not_refusal(retrieval: RetrievalResult):
+    # 條文只寫「詳如附表」時沒有標準可寫，要說明規定在附表並引用，不可和拒答規則衝突
+    prompt = build_prompt(retrieval.query, retrieval.hits)
+    assert "條文沒寫標準" in prompt
+    assert "不算拒答" in prompt

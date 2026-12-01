@@ -12,8 +12,6 @@ from regrag.llm.parsing import LLMOutputError
 DEFAULT_HOST = "http://localhost:11434"
 TIMEOUT_S = 120  # 第一次呼叫要把模型載進 VRAM，比 Gemini 給寬一點
 NUM_CTX = 4096  # 硬體門檻表在 context 4096 下量；prompt 約 2,500 token + 回答 300 token
-# chunks v0（221 條）與 15 份 MVP（331 條）最長 5 條組成的 prompt，qwen3:8b 實測 2,895、2,860
-# token，加回答 300 仍在 4096 內。chunks 改版後要重量
 _NS = 1e9
 
 
