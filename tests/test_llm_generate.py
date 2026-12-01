@@ -146,3 +146,13 @@ def test_out_of_range_marker_removed(retrieval: RetrievalResult, answer: str):
 def test_mixed_marker_keeps_only_valid(retrieval: RetrievalResult):
     ans = run(retrieval, FakeLLM(reply(answer="見[2, 9]。", citations="[2]")))
     assert ans.answer == "見（測試）選課辦法第3條。"
+
+
+def test_include_chapter_passed_to_prompt(retrieval: RetrievalResult):
+    chapter = retrieval.hits[0].chunk.chapter
+    assert chapter is not None
+    with_llm, without_llm = FakeLLM(reply()), FakeLLM(reply())
+    generate(retrieval, with_llm, started_at=time.perf_counter())
+    generate(retrieval, without_llm, started_at=time.perf_counter(), include_chapter=False)
+    assert chapter in with_llm.prompts[0]
+    assert chapter not in without_llm.prompts[0]

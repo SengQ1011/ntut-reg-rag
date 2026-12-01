@@ -17,7 +17,13 @@ REFUSAL_MESSAGE = "目前收錄的校規中查無相關規定，建議直接洽�
 _MARKER = re.compile(r"\[\s*\d+(?:\s*[,，、]\s*\d+)*\s*\]")
 
 
-def generate(retrieval: RetrievalResult, llm: LLMClient, started_at: float) -> Answer:
+def generate(
+    retrieval: RetrievalResult,
+    llm: LLMClient,
+    started_at: float,
+    *,
+    include_chapter: bool = True,
+) -> Answer:
     """把檢索結果全部交給 LLM 回答，組成通過合約驗證的 Answer。
 
     取幾筆由 answer() 呼叫 search(k=...) 決定（合約保證 hits 最多 k 筆），這裡不再切。
@@ -29,12 +35,14 @@ def generate(retrieval: RetrievalResult, llm: LLMClient, started_at: float) -> A
     - LLM 輸出解析失敗 → LLMOutputError（系統錯誤，不可當成拒答）。
 
     started_at：answer() 開始時的 time.perf_counter()。合約規定 latency_ms 量 answer() 端到端。
+    include_chapter：prompt 是否帶篇章名，給「有無 chapter」的端到端比較用。
     """
     hits = retrieval.hits
     if not hits:
         return _build_answer(retrieval, llm.model, started_at, REFUSAL_MESSAGE, [])
 
-    raw = llm.complete(build_prompt(retrieval.query, hits))
+    prompt = build_prompt(retrieval.query, hits, include_chapter=include_chapter)
+    raw = llm.complete(prompt)
     output = parse_llm_output(raw)
     if output.refused:
         return _build_answer(retrieval, llm.model, started_at, REFUSAL_MESSAGE, [])
