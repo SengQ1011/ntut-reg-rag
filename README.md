@@ -12,6 +12,27 @@ uv sync
 uv run pytest
 ```
 
+Windows 請另外設定一次 `PYTHONUTF8=1`，設定後重開終端機：
+
+```powershell
+[Environment]::SetEnvironmentVariable("PYTHONUTF8", "1", "User")
+```
+
+沒設的話，把指令輸出導到檔案或管線（例如 `> result.txt`、`| findstr`）時，Python 會改用系統的舊編碼（英文版 Windows 是 cp1252），印中文會丟 `UnicodeEncodeError` 或變亂碼。直接印在終端機上不受影響。
+
+## 環境變數
+
+API key 和模型設定放在 `.env`（已在 `.gitignore`），欄位見 [.env.example](.env.example)：
+
+```bash
+cp .env.example .env   # 再填入 GEMINI_API_KEY
+uv run --env-file .env python -m regrag.ask "問題"
+```
+
+- 程式不會自動讀 `.env`，要呼叫 LLM 的指令都要加 `--env-file .env`。測試不需要。
+- Gemini 只認 `GEMINI_API_KEY`。google-genai 原本會優先用 `GOOGLE_API_KEY`，
+  我們不採用這個行為，以免電腦上剛好有設就用錯 key。
+
 ## 分工與模組
 
 | 模組 | 負責 | 位置 | 對外函式 |
