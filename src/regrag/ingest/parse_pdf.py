@@ -57,6 +57,7 @@ _CROSS_ARTICLE_APPLIES_RE = re.compile(
 _TABLE_ROW_RE = re.compile(r"^\S+(?:\s+\S+)*\s+\d+(?:\s+\S.*)?$")
 
 _SHORT_LINE_RATIO = 0.85
+_TRAILING_SPACE_ENDINGS = ("。", "：", ")", "）")
 
 
 @dataclass(frozen=True)
@@ -134,15 +135,47 @@ def strip_page_artifacts(pages: list[str]) -> list[str]:
     return cleaned_pages
 
 
-def _should_keep_newline(prev_phys: str, next_line: str, page_width: int) -> bool:
+def _should_keep_newline(
+    prev_phys: str,
+    next_line: str,
+    page_width: int,
+    prev_has_trailing_space: bool,
+) -> bool:
     if _KEEP_NEXT_RE.match(next_line):
         return True
     if _STANDALONE_HEADING_RE.match(prev_phys):
+        return True
+    if prev_has_trailing_space and prev_phys.endswith(_TRAILING_SPACE_ENDINGS):
         return True
     if prev_phys.endswith(("。", "：")) and page_width > 0:
         if _display_width(prev_phys) < page_width * _SHORT_LINE_RATIO:
             return True
     return False
+
+
+def _align_trailing_flags(
+    merged_lines: list[str], raw_pairs: list[tuple[str, bool]]
+) -> list[tuple[str, bool]]:
+    """將表格併列後的各行對齊回併列前的行尾空白旗標。
+
+    merged_lines 須由 raw_pairs 的文字依原序併列而成且不改動非空白字元；
+    回傳與 merged_lines 等長的 (文字, 是否有行尾空白) 清單，
+    併列產生的表格列旗標固定為 False。
+    """
+    aligned: list[tuple[str, bool]] = []
+    pos = 0
+    for ln in merged_lines:
+        if pos < len(raw_pairs) and raw_pairs[pos][0] == ln:
+            aligned.append(raw_pairs[pos])
+            pos += 1
+            continue
+        target_len = len(re.sub(r"\s+", "", ln))
+        consumed = 0
+        while pos < len(raw_pairs) and consumed < target_len:
+            consumed += len(re.sub(r"\s+", "", raw_pairs[pos][0]))
+            pos += 1
+        aligned.append((ln, False))
+    return aligned
 
 
 def _keeps_newline_in_row(prev: str, next_line: str) -> bool:
@@ -175,13 +208,16 @@ def reflow_pages(
     """
     issues: list[str] = []
     row_lines: set[str] = set()
-    tagged_lines: list[tuple[str, int]] = []
+    tagged_lines: list[tuple[str, int, bool]] = []
     for idx, page in enumerate(pages):
-        raw_lines = [ln.strip() for ln in page.split("\n") if ln.strip()]
-        if not raw_lines:
+        # 在 strip 前保留行尾空白訊號，供項結尾判斷使用
+        raw_pairs = [
+            (ln.strip(), len(ln) > len(ln.rstrip())) for ln in page.split("\n") if ln.strip()
+        ]
+        if not raw_pairs:
             continue
         # 行寬取併列前的實體行，避免併好的表格列撐大行寬
-        page_width = max(_display_width(ln) for ln in raw_lines)
+        page_width = max(_display_width(ln) for ln, _ in raw_pairs)
         if table_rows and table_rows[idx]:
             page, merged = merge_table_rows(
                 page,
@@ -190,40 +226,36 @@ def reflow_pages(
                 _keeps_newline_in_row,
             )
             row_lines.update(merged)
-            raw_lines = page.split("\n")
-        for ln in raw_lines:
-            tagged_lines.append((ln, page_width))
+            raw_pairs = _align_trailing_flags(page.split("\n"), raw_pairs)
+        for ln, has_trailing in raw_pairs:
+            tagged_lines.append((ln, page_width, has_trailing))
 
     if not tagged_lines:
         return "", []
 
     out_lines: list[str] = [tagged_lines[0][0]]
-    prev_phys = tagged_lines[0][0]
-    prev_width = tagged_lines[0][1]
+    prev_phys, prev_width, prev_trailing = tagged_lines[0]
     in_body = bool(_BODY_START_RE.match(prev_phys))
 
-    for line, page_width in tagged_lines[1:]:
+    for line, page_width, has_trailing in tagged_lines[1:]:
         if not in_body and _BODY_START_RE.match(line):
             in_body = True
             out_lines.append(line)
-            prev_phys = line
-            prev_width = page_width
+            prev_phys, prev_width, prev_trailing = line, page_width, has_trailing
             continue
 
         # 正文開始前的標題與沿革保留換行
         if not in_body:
             out_lines.append(line)
-            prev_phys = line
-            prev_width = page_width
+            prev_phys, prev_width, prev_trailing = line, page_width, has_trailing
             continue
 
         is_row_edge = prev_phys in row_lines or line in row_lines
-        if is_row_edge or _should_keep_newline(prev_phys, line, prev_width):
+        if is_row_edge or _should_keep_newline(prev_phys, line, prev_width, prev_trailing):
             out_lines.append(line)
         else:
             out_lines[-1] = _join_wrapped_lines(out_lines[-1], line, issues)
-        prev_phys = line
-        prev_width = page_width
+        prev_phys, prev_width, prev_trailing = line, page_width, has_trailing
 
     return "\n".join(out_lines), issues
 

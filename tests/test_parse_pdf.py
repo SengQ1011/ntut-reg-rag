@@ -7,6 +7,7 @@ from pypdf import PdfReader, PdfWriter
 from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
 
 from regrag.ingest.parse_pdf import (
+    _align_trailing_flags,
     extract_amended_date,
     extract_pages,
     find_cross_article_applies_to,
@@ -16,6 +17,7 @@ from regrag.ingest.parse_pdf import (
     resolve_applies_to,
     strip_page_artifacts,
 )
+from regrag.ingest.pdf_table import TableRow
 
 
 def _write_minimal_pdf(path: Path, page_texts: list[list[str]]) -> None:
@@ -168,6 +170,67 @@ def test_reflow_pages_records_hyphen_across_lines_without_removing_it() -> None:
     assert "self-directed" in text
     assert len(issues) == 1
     assert "連字號" in issues[0]
+
+
+def test_reflow_pages_keeps_newline_on_item_ending_with_trailing_space() -> None:
+    # 以 。/：/)/） 結尾且有行尾空白時保留換行；其餘接回
+    page = (
+        "第一條 學生申請休學應經家長或監護人同意，並依規定程序辦理始得申請休學。 \n"
+        "前項休學期間以學期為單位，並應於規定期限內完成相關手續（相關表格另訂） \n"
+        "第二項補充說明(教育學程另訂之) \n"
+        "各系辦理原則如下： \n"
+        "同段內折行雖剛好以句號結尾但沒有行尾空白，因此不應切開成兩段。\n"
+        "接續前句的同段說明文字，且行尾逗號帶空白也不應切開， \n"
+        "最後一句仍在同一段內。"
+    )
+    text, issues = reflow_pages([page])
+
+    assert issues == []
+    assert text.split("\n") == [
+        "第一條 學生申請休學應經家長或監護人同意，並依規定程序辦理始得申請休學。",
+        "前項休學期間以學期為單位，並應於規定期限內完成相關手續（相關表格另訂）",
+        "第二項補充說明(教育學程另訂之)",
+        "各系辦理原則如下：",
+        "同段內折行雖剛好以句號結尾但沒有行尾空白，因此不應切開成兩段。接續前句的同段說明文字，且行尾逗號帶空白也不應切開，最後一句仍在同一段內。",
+    ]
+
+
+def test_align_trailing_flags_maps_merged_and_unmerged_lines() -> None:
+    raw_pairs = [
+        ("第一條 收費如下：", True),
+        ("項目", False),
+        ("金額", True),
+        ("後段說明。", True),
+        ("未併行", False),
+    ]
+    merged_lines = ["第一條 收費如下：", "項目 金額", "後段說明。", "未併行"]
+
+    assert _align_trailing_flags(merged_lines, raw_pairs) == [
+        ("第一條 收費如下：", True),
+        ("項目 金額", False),
+        ("後段說明。", True),
+        ("未併行", False),
+    ]
+
+
+def test_reflow_pages_preserves_trailing_space_signal_alongside_merged_table_rows() -> None:
+    # 同頁有表格併列時，非表格行的項結尾空白訊號不可遺失
+    page = (
+        "第一條 收費項目如下表：\n"
+        "項目\n"
+        "金額\n"
+        "前項收費標準如遇法規修正時，由教務處提報行政會議通過後公告實施。 \n"
+        "未依規定繳納者不予受理申請。"
+    )
+    text, issues = reflow_pages([page], table_rows=[[TableRow(("項目", "金額"))]])
+
+    assert issues == []
+    assert text.split("\n") == [
+        "第一條 收費項目如下表：",
+        "項目 金額",
+        "前項收費標準如遇法規修正時，由教務處提報行政會議通過後公告實施。",
+        "未依規定繳納者不予受理申請。",
+    ]
 
 
 def test_extract_amended_date_head_only_and_tail_ignoring_approval() -> None:
