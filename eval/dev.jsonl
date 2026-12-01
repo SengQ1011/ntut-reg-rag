@@ -3,16 +3,16 @@
 {"qid":"dev-003","query":"學生最多可以休學幾年？","author":"楊子力","source":"self","qtype":"direct","answerable":true}
 {"qid":"dev-004","query":"學生申請復學最晚需要在什麼時候辦理？","author":"楊子力","source":"self","qtype":"direct","answerable":true}
 {"qid":"dev-005","query":"學生修業年限最長可以到幾年？","author":"楊子力","source":"self","qtype":"direct","answerable":true}
-{"qid":"dev-006","query":"學生學期成績低於多少分會達到退學標準？","author":"楊子力","source":"self","qtype":"direct","answerable":true,"note":"標 qrels 前先確認 MVP 法規有對應規定，沒有就換題"}
-{"qid":"dev-007","query":"學生累積多少學分不及格會被退學？","author":"楊子力","source":"self","qtype":"direct","answerable":true,"note":"標 qrels 前先確認 MVP 法規有對應規定，沒有就換題"}
+{"qid":"dev-006","query":"學生學期成績低於多少分會達到退學標準？","author":"楊子力","source":"self","qtype":"direct","answerable":true}
+{"qid":"dev-007","query":"學生累積多少學分不及格會被退學？","author":"楊子力","source":"self","qtype":"direct","answerable":true}
 {"qid":"dev-008","query":"學生申請停修的截止日期是什麼時候？","author":"楊子力","source":"self","qtype":"direct","answerable":true}
-{"qid":"dev-009","query":"學生跨校修課最多可以認列多少學分？","author":"楊子力","source":"self","qtype":"direct","answerable":true,"note":"標 qrels 前先確認 MVP 法規有對應規定，沒有就換題"}
+{"qid":"dev-009","query":"學生跨校修課最多可以認列多少學分？","author":"楊子力","source":"self","qtype":"direct","answerable":true}
 {"qid":"dev-010","query":"學生申請輔系需要符合哪些資格？","author":"楊子力","source":"self","qtype":"direct","answerable":true}
 {"qid":"dev-011","query":"學生申請雙主修需要符合哪些條件？","author":"楊子力","source":"self","qtype":"direct","answerable":true}
 {"qid":"dev-012","query":"學生補發學生證需要繳交多少費用？","author":"楊子力","source":"self","qtype":"direct","answerable":true}
 {"qid":"dev-013","query":"學生申請成績單需要繳交多少費用？","author":"楊子力","source":"self","qtype":"direct","answerable":true}
 {"qid":"dev-014","query":"學生畢業前需要符合哪些英語能力要求？","author":"楊子力","source":"self","qtype":"direct","answerable":true}
-{"qid":"dev-015","query":"學生申請提前畢業需要符合哪些條件？","author":"楊子力","source":"self","qtype":"direct","answerable":true,"note":"標 qrels 前先確認 MVP 法規有對應規定，沒有就換題"}
+{"qid":"dev-015","query":"學生申請提前畢業需要符合哪些條件？","author":"楊子力","source":"self","qtype":"direct","answerable":true}
 {"qid":"dev-016","query":"學生畢業需要完成多少學分？","author":"楊子力","source":"self","qtype":"direct","answerable":true}
 {"qid":"dev-017","query":"我這學期想多修幾堂課，最多可以修到幾學分？","author":"楊子力","source":"self","qtype":"colloquial","answerable":true}
 {"qid":"dev-018","query":"我之前在別間學校修過的課，可以拿來抵掉現在的學分嗎？","author":"楊子力","source":"self","qtype":"colloquial","answerable":true}
