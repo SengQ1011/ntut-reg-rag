@@ -12,6 +12,7 @@
 import argparse
 import math
 from collections import defaultdict
+from collections.abc import Iterator
 from pathlib import Path
 
 Qrels = dict[str, dict[str, int]]  # qid → {chunk_id: 分數}
@@ -23,13 +24,15 @@ METRICS = ("recall@5", "mrr", "ndcg@10")
 def load_qrels(path: str | Path) -> Qrels:
     """讀 TREC qrels：`qid 0 chunk_id 分數`。分數 0 的行不算相關，直接略過。"""
     qrels: Qrels = defaultdict(dict)
+    seen: set[tuple[str, str]] = set()  # 含 0 分的行，用來抓重複標註
     for no, fields in _rows(path, 4):
         qid, _, chunk_id, grade_text = fields
         grade = _to_int(grade_text, path, no)
         if grade < 0:
             raise ValueError(f"{path}:{no} 分數不可為負：{grade}")
-        if chunk_id in qrels[qid]:
+        if (qid, chunk_id) in seen:
             raise ValueError(f"{path}:{no} {qid} 重複標註 {chunk_id}")
+        seen.add((qid, chunk_id))
         if grade > 0:
             qrels[qid][chunk_id] = grade
     return {qid: docs for qid, docs in qrels.items() if docs}
@@ -37,21 +40,19 @@ def load_qrels(path: str | Path) -> Qrels:
 
 def load_run(path: str | Path) -> Run:
     """讀 TREC run：`qid Q0 chunk_id rank score tag`，每題依 rank 由小到大排序。"""
-    ranked: dict[str, list[tuple[int, str]]] = defaultdict(list)
+    ranked: dict[str, dict[int, str]] = defaultdict(dict)  # qid → {rank: chunk_id}
+    first_line: dict[tuple[str, str], int] = {}  # (qid, chunk_id) → 第一次出現的行號
     for no, fields in _rows(path, 6):
         qid, _, chunk_id, rank_text, _, _ = fields
-        ranked[qid].append((_to_int(rank_text, path, no), chunk_id))
-    run: Run = {}
-    for qid, pairs in ranked.items():
-        pairs.sort()
-        ranks = [r for r, _ in pairs]
-        chunk_ids = [c for _, c in pairs]
-        if len(set(ranks)) != len(ranks):
-            raise ValueError(f"{path} {qid} 有重複的 rank")
-        if len(set(chunk_ids)) != len(chunk_ids):
-            raise ValueError(f"{path} {qid} 同一條 chunk 出現兩次")
-        run[qid] = chunk_ids
-    return run
+        rank = _to_int(rank_text, path, no)
+        if rank in ranked[qid]:
+            raise ValueError(f"{path}:{no} {qid} 有重複的 rank {rank}")
+        if (qid, chunk_id) in first_line:
+            prev = first_line[(qid, chunk_id)]
+            raise ValueError(f"{path}:{no} {qid} 的 {chunk_id} 已在第 {prev} 行出現")
+        ranked[qid][rank] = chunk_id
+        first_line[(qid, chunk_id)] = no
+    return {qid: [by_rank[r] for r in sorted(by_rank)] for qid, by_rank in ranked.items()}
 
 
 def recall_at_k(ranking: list[str], relevant: dict[str, int], k: int = 5) -> float:
@@ -120,9 +121,13 @@ def main(argv: list[str] | None = None) -> int:
     return 0
 
 
-def _rows(path: str | Path, n_fields: int):
-    """逐行產生 (行號, 欄位)，跳過空行；欄數不對丟 ValueError。"""
-    with open(path, encoding="utf-8") as f:
+def _rows(path: str | Path, n_fields: int) -> Iterator[tuple[int, list[str]]]:
+    """逐行產生 (行號, 欄位)，跳過空行；欄數不對丟 ValueError。
+
+    用 utf-8-sig 開檔：記事本或 Excel 存的檔案開頭常有 BOM，
+    不去掉的話第一題的 qid 會對不上，被默默算成 0 分。
+    """
+    with open(path, encoding="utf-8-sig") as f:
         for no, line in enumerate(f, start=1):
             fields = line.split()
             if not fields:

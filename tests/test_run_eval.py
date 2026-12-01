@@ -95,8 +95,20 @@ def test_mean_scores_rejects_empty():
 def test_load_run_rejects_malformed(tmp_path, name, content):
     path = tmp_path / name
     path.write_text(content, encoding="utf-8")
-    with pytest.raises(ValueError):
+    # 錯誤訊息都要指出出錯的行號（最後一行）
+    last = len(content.splitlines())
+    with pytest.raises(ValueError, match=rf"{name}:{last} "):
         load_run(path)
+
+
+def test_bom_does_not_break_first_qid(tmp_path):
+    """記事本或 Excel 存的 UTF-8 檔案開頭常有 BOM，第一題不可因此對不上。"""
+    qrels = tmp_path / "bom.qrels"
+    run = tmp_path / "bom.trec"
+    qrels.write_text("fake-q1 0 fake-a#art1 2\n", encoding="utf-8-sig")
+    run.write_text(f"{_A1} 1 1.0 fake\n", encoding="utf-8-sig")
+    assert load_qrels(qrels) == {"fake-q1": {"fake-a#art1": 2}}
+    assert load_run(run) == {"fake-q1": ["fake-a#art1"]}
 
 
 @pytest.mark.parametrize(
@@ -105,6 +117,7 @@ def test_load_run_rejects_malformed(tmp_path, name, content):
         "fake-q1 0 fake-a#art1\n",
         "fake-q1 0 fake-a#art1 -1\n",
         "fake-q1 0 fake-a#art1 2\nfake-q1 0 fake-a#art1 1\n",
+        "fake-q1 0 fake-a#art1 0\nfake-q1 0 fake-a#art1 2\n",  # 先標 0 分也算重複
     ],
 )
 def test_load_qrels_rejects_malformed(tmp_path, content):
