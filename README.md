@@ -12,6 +12,19 @@ uv sync
 uv run pytest
 ```
 
+## 環境變數
+
+API key 和模型設定放在 `.env`（已在 `.gitignore`），欄位見 [.env.example](.env.example)：
+
+```bash
+cp .env.example .env   # 再填入 GEMINI_API_KEY
+uv run --env-file .env python -m regrag.ask "問題"
+```
+
+- 程式不會自動讀 `.env`，要呼叫 LLM 的指令都要加 `--env-file .env`。測試不需要。
+- Gemini 只認 `GEMINI_API_KEY`。google-genai 原本會優先用 `GOOGLE_API_KEY`，
+  我們不採用這個行為，以免電腦上剛好有設就用錯 key。
+
 ## 分工與模組
 
 | 模組 | 負責 | 位置 | 對外函式 |
