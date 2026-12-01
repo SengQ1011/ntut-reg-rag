@@ -5,12 +5,14 @@ description = "北科大校規問答 RAG（資訊檢索與應用期末專題）"
 readme = "README.md"
 requires-python = ">=3.11,<3.13"
 dependencies = [
+    "google-genai>=3.6.1",
     "pydantic>=2.7",
 ]
 
 [dependency-groups]
 dev = [
     "pytest>=8",
+    "rank-bm25>=0.2.2",
     "ruff>=0.6",
 ]
 
