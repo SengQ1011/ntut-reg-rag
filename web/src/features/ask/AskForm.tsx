@@ -7,7 +7,7 @@ interface AskFormProps {
   onAsk: (query: string, k: number) => void
 }
 
-/** 問題輸入框。Enter 送出、Shift+Enter 換行；空白或超過字數不能送。 */
+/** 問題輸入框。Enter 送出、Shift+Enter 換行；空白或超過字數不能送。送出後清空，重問同一題用結果區的重試。 */
 export function AskForm({ onAsk }: AskFormProps) {
   const [query, setQuery] = useState('')
   const [k, setK] = useState<number>(ASK_LIMITS.defaultK)
@@ -15,7 +15,9 @@ export function AskForm({ onAsk }: AskFormProps) {
   const canSubmit = trimmed.length > 0 && query.length <= ASK_LIMITS.maxQueryChars
 
   const submit = () => {
-    if (canSubmit) onAsk(trimmed, k)
+    if (!canSubmit) return
+    onAsk(trimmed, k)
+    setQuery('')
   }
   const onSubmit = (event: FormEvent) => {
     event.preventDefault()

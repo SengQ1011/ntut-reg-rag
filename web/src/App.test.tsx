@@ -50,6 +50,23 @@ describe('App', () => {
     })
   })
 
+  it('clears the input after submitting', async () => {
+    serve(
+      sse(
+        ['retrieval', { request_id: RID, retrieval: fakeRetrieval }],
+        ['answer', { request_id: RID, answer: fakeAnswer }],
+      ),
+    )
+    const user = userEvent.setup()
+    render(<App />)
+    const input = screen.getByLabelText('輸入你的校規問題')
+
+    await user.type(input, '休學最多可以休幾年？{Enter}')
+
+    expect(input).toHaveValue('')
+    expect(screen.getByRole('button', { name: '送出' })).toBeDisabled()
+  })
+
   it('shows a retry button for a 502 and retries the same question', async () => {
     const error = {
       request_id: RID,
@@ -83,6 +100,7 @@ describe('App', () => {
     await user.type(screen.getByLabelText('輸入你的校規問題'), '   {Enter}')
 
     expect(fetchMock).not.toHaveBeenCalled()
+    expect(screen.getByLabelText('輸入你的校規問題')).toHaveValue('   ')
     expect(screen.getByRole('button', { name: '送出' })).toBeDisabled()
   })
 })
