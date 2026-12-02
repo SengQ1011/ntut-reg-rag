@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
@@ -90,6 +90,48 @@ describe('App', () => {
     expect(await screen.findByText(fakeAnswer.answer)).toBeInTheDocument()
     expect(fetchMock).toHaveBeenCalledTimes(2)
     expect(fetchMock.mock.calls[1]?.[1].body).toBe(fetchMock.mock.calls[0]?.[1].body)
+  })
+
+  it('hides developer info by default and lists only uncited hits as related', async () => {
+    serve(
+      sse(
+        ['retrieval', { request_id: RID, retrieval: fakeRetrieval }],
+        ['answer', { request_id: RID, answer: fakeAnswer }],
+      ),
+    )
+    const user = userEvent.setup()
+    render(<App />)
+
+    expect(screen.queryByRole('spinbutton')).not.toBeInTheDocument()
+    await user.type(screen.getByLabelText('輸入你的校規問題'), '休學{Enter}')
+    await screen.findByText(fakeAnswer.answer)
+
+    expect(screen.queryByText('18.42')).not.toBeInTheDocument()
+    expect(screen.queryByText(/fake-llm/)).not.toBeInTheDocument()
+    const related = screen.getByText(/其他相關條文/).closest('details')!
+    expect(within(related).getByText('假學則 第28條')).toBeInTheDocument()
+    expect(within(related).queryByText('假學則 第3條')).not.toBeInTheDocument()
+  })
+
+  it('shows k, scores and model info in debug mode', async () => {
+    const fetchMock = serve(
+      sse(
+        ['retrieval', { request_id: RID, retrieval: fakeRetrieval }],
+        ['answer', { request_id: RID, answer: fakeAnswer }],
+      ),
+    )
+    const user = userEvent.setup()
+    render(<App debug />)
+
+    const k = screen.getByRole('spinbutton')
+    await user.clear(k)
+    await user.type(k, '3')
+    await user.type(screen.getByLabelText('輸入你的校規問題'), '休學{Enter}')
+    await screen.findByText(fakeAnswer.answer)
+
+    expect(JSON.parse(fetchMock.mock.calls[0]?.[1].body).k).toBe(3)
+    expect(screen.getByText('18.42')).toBeInTheDocument()
+    expect(screen.getByText(/fake-llm/)).toBeInTheDocument()
   })
 
   it('does not submit a blank question', async () => {

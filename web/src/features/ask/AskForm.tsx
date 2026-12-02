@@ -5,10 +5,12 @@ import { ASK_LIMITS } from '@/api/types'
 
 interface AskFormProps {
   onAsk: (query: string, k: number) => void
+  /** 顯示 k 值欄位（debug 模式）；不顯示時一律用預設 k */
+  showK?: boolean
 }
 
 /** 問題輸入框。Enter 送出、Shift+Enter 換行；空白或超過字數不能送。送出後清空，重問同一題用結果區的重試。 */
-export function AskForm({ onAsk }: AskFormProps) {
+export function AskForm({ onAsk, showK = false }: AskFormProps) {
   const [query, setQuery] = useState('')
   const [k, setK] = useState<number>(ASK_LIMITS.defaultK)
   const trimmed = query.trim()
@@ -46,17 +48,19 @@ export function AskForm({ onAsk }: AskFormProps) {
         className="resize-none bg-transparent text-base outline-none"
       />
       <div className="flex items-center gap-3 text-sm text-muted-foreground">
-        <label className="flex items-center gap-1">
-          k
-          <input
-            type="number"
-            min={ASK_LIMITS.minK}
-            max={ASK_LIMITS.maxK}
-            value={k}
-            onChange={(event) => setK(Number(event.target.value))}
-            className="w-14 rounded border px-1"
-          />
-        </label>
+        {showK && (
+          <label className="flex items-center gap-1">
+            k
+            <input
+              type="number"
+              min={ASK_LIMITS.minK}
+              max={ASK_LIMITS.maxK}
+              value={k}
+              onChange={(event) => setK(Number(event.target.value))}
+              className="w-14 rounded border px-1"
+            />
+          </label>
+        )}
         <span className="ml-auto">
           {query.length} / {ASK_LIMITS.maxQueryChars}
         </span>

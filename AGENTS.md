@@ -39,6 +39,7 @@
 - 啟動 API（含 build 好的網頁）：uv run python -m regrag.api（request log 寫到 logs/）
 - 網頁開發：先啟動 API，再 cd web && npm install && npm run dev（/ask 等請求會轉給 :8000）
 - 網頁 build：cd web && npm run build，之後 uv run python -m regrag.api 就能直接開網頁
+- 網頁除錯：網址加 ?debug（例如 http://127.0.0.1:8000/?debug）顯示 k 值、檢索分數、模型與 request ID
 - 重新產生 API 型別：cd web && npm run gen:api
 
 ## 程式風格
