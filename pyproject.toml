@@ -15,6 +15,7 @@ dependencies = [
 dev = [
     "httpx>=0.29.0",
     "pytest>=8",
+    "rank-bm25>=0.2.2",
     "ruff>=0.6",
 ]
 
