@@ -44,6 +44,7 @@ describe('App', () => {
 
     expect(await screen.findByText(fakeAnswer.answer)).toBeInTheDocument()
     expect(screen.getByText('引用條文')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '有幫助' })).toBeInTheDocument()
     expect(JSON.parse(fetchMock.mock.calls[0]?.[1].body)).toEqual({
       query: '休學最多可以休幾年？',
       k: 5,

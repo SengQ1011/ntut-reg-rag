@@ -24,3 +24,6 @@ export type StreamEvent =
 
 /** 和後端 src/regrag/api/app.py 的 AskRequest 限制一致。 */
 export const ASK_LIMITS = { maxQueryChars: 500, minK: 1, maxK: 20, defaultK: 5 } as const
+
+/** 和後端 src/regrag/api/feedback.py 的 MAX_COMMENT_CHARS 一致。 */
+export const FEEDBACK_LIMITS = { maxCommentChars: 500 } as const

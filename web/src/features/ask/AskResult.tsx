@@ -1,5 +1,6 @@
 import { Button } from '@/components/ui/button'
 import type { Answer, Hit, RetrievalResult } from '@/api/types'
+import { Feedback } from '@/features/feedback/Feedback'
 
 import type { AskState } from './askState'
 
@@ -104,6 +105,8 @@ function AnswerView({
           {answer.model}・{(answer.latency_ms / 1000).toFixed(1)} 秒・ID {requestId}
         </p>
       )}
+      {/* key：換了一次回答就重置回饋狀態 */}
+      <Feedback key={requestId} requestId={requestId} refused={answer.refused} />
     </article>
   )
 }
