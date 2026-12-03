@@ -82,14 +82,15 @@ def test_ask_maps_errors_without_leaking_detail(
 
 
 def test_context_overflow_is_422_not_503(make_steps: MakeSteps, make_client: MakeClient) -> None:
-    """k 太大塞爆 num_ctx 是使用者輸入超出能力，不是模型服務掛了。"""
+    """條文太長塞爆 num_ctx 是輸入超出能力，不是模型服務掛了；網頁沒有 k 欄位，不叫使用者調 k。"""
     error = OllamaContextOverflowError("prompt 5707 tokens 超過 num_ctx 4096", 5707)
     resp = make_client(make_steps(error, fail_after_retrieval=True)).post(
         "/ask", json={"query": "選課", "k": 20}
     )
 
     assert resp.status_code == 422
-    assert "k" in resp.json()["detail"]
+    assert "換個更具體的問法" in resp.json()["detail"]
+    assert "k" not in resp.json()["detail"]
     assert "5707" not in resp.text
 
 

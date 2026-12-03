@@ -22,8 +22,10 @@ class ApiError:
 def classify(exc: Exception) -> ApiError:
     # 子類別要排在 OllamaError 前面
     if isinstance(exc, OllamaContextOverflowError):
-        # k 太大塞爆 num_ctx：是輸入超出能力，不是服務掛了，所以是 422 而不是 503
-        return ApiError(422, "檢索筆數太多，超出模型可讀長度，請調低 k", False, logging.WARNING)
+        # 條文太長或 k 太大塞爆 num_ctx：是輸入超出能力，不是服務掛了，所以是 422 而不是 503。
+        # 網頁一般模式沒有 k 欄位，所以訊息叫使用者換問法，不叫他調 k
+        detail = "相關條文太長，超出模型可讀長度，請換個更具體的問法"
+        return ApiError(422, detail, False, logging.WARNING)
     if isinstance(exc, LLMOutputError):
         # 生成有隨機性，重送常常就好
         return ApiError(502, "模型回答格式有誤，請再試一次", True, logging.WARNING)

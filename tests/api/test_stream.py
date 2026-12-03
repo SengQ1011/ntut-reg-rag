@@ -63,7 +63,7 @@ def test_stream_validates_before_streaming(make_steps: MakeSteps, make_client: M
             True,
             {
                 "status": 422,
-                "detail": "檢索筆數太多，超出模型可讀長度，請調低 k",
+                "detail": "相關條文太長，超出模型可讀長度，請換個更具體的問法",
                 "retryable": False,
             },
         ),
