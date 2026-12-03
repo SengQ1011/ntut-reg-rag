@@ -1,6 +1,6 @@
 """對 data/chunks.jsonl 執行全量一致性檢查。
 
-涵蓋逐條 text 與解析結果一致、chunk_id 唯一、條號連續、篇章歸屬與雜湊一致。
+涵蓋逐條 text 與解析結果一致、chunk_id 唯一、條號連續、篇章歸屬、雜湊一致與應輸出法規齊全。
 """
 
 import argparse
@@ -247,7 +247,10 @@ def main(argv: list[str] | None = None) -> int:
         for err in errors:
             print(f"  - {err}")
         return 1
-    print("全量檢查通過：chunk_id 無重複、雜湊一致、text 與解析結果一致、條號無漏切且連續、篇章一致。")
+    print(
+        "全量檢查通過：chunk_id 無重複、雜湊一致、text 與解析結果一致、"
+        "條號無漏切且連續、篇章一致、應輸出法規齊全。"
+    )
     return 0
 
 
