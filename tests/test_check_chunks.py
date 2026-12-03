@@ -6,13 +6,17 @@ import json
 from datetime import date
 from pathlib import Path
 
+import pytest
+
 from regrag.ingest import load_chunks
-from regrag.ingest.build import build_chunks
+from regrag.ingest.build import V0_DOC_IDS, build_chunks
 from regrag.ingest.check_chunks import (
     check_chapters,
     check_chunks,
     check_sequence,
     check_texts,
+    load_mvp_doc_ids,
+    main,
 )
 from regrag.ingest.parse_pdf import ParsedDocument
 
@@ -251,3 +255,70 @@ def test_check_sequence_detects_gaps_sub_gaps_and_nonzero_start() -> None:
     assert check_sequence("fake-doc", ["fake-doc#art2", "fake-doc#art3"], []) == [
         "fake-doc: 條號跳號，缺少 1"
     ]
+
+
+def _write_priority_inventory(path: Path) -> None:
+    _write_csv(
+        path,
+        ["doc_id", "priority"],
+        [
+            {"doc_id": "fake-regulations", "priority": "MVP"},
+            {"doc_id": "fake-guidelines", "priority": "MVP"},
+            {"doc_id": "fake-later", "priority": "later"},
+            {"doc_id": "fake-skip", "priority": "skip"},
+        ],
+    )
+
+
+def _run_main_with_empty_manifest(tmp_path: Path, *extra: str) -> int:
+    """快照清單留空，讓 main 只走到齊全檢查而不解析 PDF。"""
+    _, _, raw_dir, chunks_path = _setup_fake_env(tmp_path)
+    inventory, manifest = tmp_path / "priority.csv", tmp_path / "empty-manifest.csv"
+    _write_priority_inventory(inventory)
+    _write_csv(manifest, ["doc_id", "kind", "url", "fetched_at", "sha256"], [])
+    args = [
+        "--chunks",
+        str(chunks_path),
+        "--manifest",
+        str(manifest),
+        "--raw-dir",
+        str(raw_dir),
+        "--inventory",
+        str(inventory),
+    ]
+    return main([*args, *extra])
+
+
+def test_load_mvp_doc_ids_only_takes_mvp(tmp_path: Path) -> None:
+    inventory = tmp_path / "priority.csv"
+    _write_priority_inventory(inventory)
+    assert load_mvp_doc_ids(inventory) == {"fake-regulations", "fake-guidelines"}
+
+
+def test_mvp_doc_ids_pass_when_every_mvp_doc_is_present(tmp_path: Path) -> None:
+    inv_path, man_path, raw_dir, chunks_path = _setup_fake_env(tmp_path)
+    expected = load_mvp_doc_ids(inv_path)
+    assert check_chunks(chunks_path, man_path, raw_dir, expected, parser=_fake_parser) == []
+
+
+def test_main_defaults_to_mvp_completeness(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert _run_main_with_empty_manifest(tmp_path) == 1
+    out = capsys.readouterr().out
+    assert "缺少應輸出的法規：fake-guidelines\n" in out
+
+
+def test_main_doc_ids_does_not_require_other_mvp_docs(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _run_main_with_empty_manifest(tmp_path, "--doc-ids", "fake-regulations")
+    assert "缺少應輸出的法規" not in capsys.readouterr().out
+
+
+def test_main_v0_still_requires_only_v0_docs(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert _run_main_with_empty_manifest(tmp_path, "--v0") == 1
+    out = capsys.readouterr().out
+    assert f"缺少應輸出的法規：{', '.join(sorted(V0_DOC_IDS))}\n" in out
