@@ -1,0 +1,4 @@
+{"qid":"fake-q1","query":"假題目一","author":"fake","source":"self","qtype":"direct","answerable":true}
+{"qid":"fake-q2","query":"假題目二","author":"fake","source":"self","qtype":"direct","answerable":true}
+{"qid":"fake-q3","query":"假題目三","author":"fake","source":"self","qtype":"direct","answerable":true}
+{"qid":"fake-q9","query":"假的無解題","author":"fake","source":"self","qtype":"unanswerable","answerable":false}
