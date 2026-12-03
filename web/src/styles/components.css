@@ -19,3 +19,105 @@
 .icon-btn:hover:not([aria-disabled='true']) {
   background: var(--bg-hover);
 }
+.answer-card {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding: 28px 32px;
+  border: 1px solid var(--border-card);
+  border-radius: 16px 16px 16px 4px;
+  background: var(--bg-surface);
+}
+.answer-text {
+  font-size: 17px;
+  line-height: 1.9;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 760px) {
+  .answer-card {
+    padding: 20px 18px;
+  }
+  .answer-text {
+    font-size: 16px;
+    line-height: 1.85;
+  }
+}
+.open-link {
+  display: inline-flex;
+  min-height: 36px;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 4px;
+  padding: 0 12px;
+  border: 1px solid var(--border-control);
+  border-radius: 8px;
+  background: var(--bg-surface);
+  color: var(--fg-accent);
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.open-link:hover {
+  border-color: var(--border-accent);
+  background: var(--bg-accent-soft);
+  color: var(--fg-accent-hover);
+}
+/* 圖示看起來 36px（照設計稿），可點範圍用 ::after 撐到 44px */
+.act-btn {
+  position: relative;
+  display: flex;
+  width: 36px;
+  height: 36px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+  color: var(--fg-muted);
+}
+.act-btn::after {
+  position: absolute;
+  inset: -4px;
+  content: '';
+}
+.act-btn:hover:not([aria-disabled='true']),
+.act-btn[aria-pressed='true'] {
+  background: var(--bg-hover);
+  color: var(--fg-default);
+}
+.act-btn[aria-disabled='true'] {
+  cursor: default;
+}
+.composer {
+  border: 1px solid var(--border-control);
+  border-radius: 28px;
+  background: var(--bg-surface);
+  box-shadow: 0 4px 20px var(--shadow-08);
+}
+.composer:focus-within {
+  border-color: var(--border-accent);
+  box-shadow: 0 4px 20px var(--shadow-accent-16);
+}
+.chat-scroller {
+  position: relative;
+  min-height: 0;
+  flex: 1 1 auto;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+  mask-image: linear-gradient(to bottom, transparent 0, #000 56px);
+}
+@media (max-width: 760px) {
+  .chat-scroller {
+    scrollbar-width: none;
+  }
+}
+.toast {
+  position: absolute;
+  bottom: 128px;
+  left: 50%;
+  z-index: 7;
+  border-radius: 999px;
+  box-shadow: 0 6px 20px var(--shadow-20);
+}
+.composer-dock {
+  background: linear-gradient(to top, var(--bg-page) 62%, var(--bg-page-fade));
+}

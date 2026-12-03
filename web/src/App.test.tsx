@@ -1,12 +1,16 @@
-import { render, screen, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { fakeAnswer, fakeRetrieval } from '@/api/fixtures'
+import type { Answer } from '@/api/types'
+import { HISTORY_KEY } from '@/features/history/storage'
+import { UNDO_MS } from '@/features/history/useHistory'
 
 import App from './App'
 
 const RID = '0123456789abcdef0123456789abcdef'
+const HEADERS = { 'X-Request-ID': RID }
 
 function sse(...events: [string, unknown][]): string {
   return events
@@ -14,33 +18,51 @@ function sse(...events: [string, unknown][]): string {
     .join('')
 }
 
-function serve(...bodies: string[]) {
+function answered(text = fakeAnswer.answer, overrides: Partial<Answer> = {}): string {
+  return sse(
+    ['retrieval', { request_id: RID, retrieval: fakeRetrieval }],
+    ['answer', { request_id: RID, answer: { ...fakeAnswer, answer: text, ...overrides } }],
+  )
+}
+
+function serve(...bodies: (string | ReadableStream)[]) {
   const fetchMock = vi.fn()
   for (const body of bodies) {
-    fetchMock.mockResolvedValueOnce(
-      new Response(body, { status: 200, headers: { 'X-Request-ID': RID } }),
-    )
+    fetchMock.mockResolvedValueOnce(new Response(body, { status: 200, headers: HEADERS }))
   }
   vi.stubGlobal('fetch', fetchMock)
   return fetchMock
 }
 
+const pending = () => new ReadableStream() // 連上了但一直沒有資料：停在檢索中
+
+const input = () => screen.getByLabelText('輸入你的校規問題')
+const clearButton = () => screen.getByRole('button', { name: /^清除紀錄/ })
+const rows = () => screen.getAllByRole('button', { name: /^假學則　第3條/ })
+const openStates = () => rows().map((row) => row.getAttribute('aria-expanded'))
+
+async function askAll(...questions: [string, string][]) {
+  serve(...questions.map(([, answer]) => answered(answer)))
+  const user = userEvent.setup()
+  for (const [question, answer] of questions) {
+    await user.type(input(), `${question}{Enter}`)
+    await screen.findByText(answer)
+  }
+  return user
+}
+
 afterEach(() => {
+  vi.useRealTimers()
   vi.unstubAllGlobals()
 })
 
-describe('App', () => {
-  it('asks a question and shows the answer with its citation', async () => {
-    const fetchMock = serve(
-      sse(
-        ['retrieval', { request_id: RID, retrieval: fakeRetrieval }],
-        ['answer', { request_id: RID, answer: fakeAnswer }],
-      ),
-    )
+describe('asking', () => {
+  it('shows the answer with its citation', async () => {
+    const fetchMock = serve(answered())
     const user = userEvent.setup()
     render(<App />)
 
-    await user.type(screen.getByLabelText('輸入你的校規問題'), '  休學最多可以休幾年？{Enter}')
+    await user.type(input(), '  休學最多可以休幾年？{Enter}')
 
     expect(await screen.findByText(fakeAnswer.answer)).toBeInTheDocument()
     expect(screen.getByText('引用條文')).toBeInTheDocument()
@@ -51,24 +73,64 @@ describe('App', () => {
     })
   })
 
-  it('clears the input after submitting', async () => {
-    serve(
-      sse(
-        ['retrieval', { request_id: RID, retrieval: fakeRetrieval }],
-        ['answer', { request_id: RID, answer: fakeAnswer }],
-      ),
-    )
-    const user = userEvent.setup()
+  it('keeps three questions on screen, in order', async () => {
     render(<App />)
-    const input = screen.getByLabelText('輸入你的校規問題')
+    await askAll(['題一', '答一'], ['題二', '答二'], ['題三', '答三'])
+    const sections = document.querySelectorAll('main section')
+    expect([...sections].map((section) => section.id)).toEqual(['turn-1', 'turn-2', 'turn-3'])
+    for (const [index, text] of ['一', '二', '三'].entries()) {
+      expect(sections[index]).toHaveTextContent(`題${text}`)
+      expect(sections[index]).toHaveTextContent(`答${text}`)
+    }
+  })
 
-    await user.type(input, '休學最多可以休幾年？{Enter}')
-
-    expect(input).toHaveValue('')
+  it('clears the input and changes the hint after submitting', async () => {
+    render(<App />)
+    expect(input()).toHaveAttribute('placeholder', expect.stringContaining('例如'))
+    await askAll(['題一', '答一'])
+    expect(input()).toHaveValue('')
+    expect(input()).toHaveAttribute('placeholder', '新問題請寫完整，我不會記得上一題')
     expect(screen.getByRole('button', { name: '送出' })).toBeDisabled()
   })
 
-  it('shows a retry button for a 502 and retries the same question', async () => {
+  it('sends an example question directly', async () => {
+    const fetchMock = serve(answered())
+    render(<App />)
+    await userEvent.setup().click(screen.getByRole('button', { name: '學生最多可以休學幾年？' }))
+    await screen.findByText(fakeAnswer.answer)
+    expect(JSON.parse(fetchMock.mock.calls[0]?.[1].body).query).toBe('學生最多可以休學幾年？')
+  })
+
+  it('does not submit a blank question', async () => {
+    const fetchMock = serve()
+    render(<App />)
+    await userEvent.setup().type(input(), '   {Enter}')
+    expect(fetchMock).not.toHaveBeenCalled()
+    expect(input()).toHaveValue('   ')
+  })
+
+  it('does not submit while an IME is composing', () => {
+    const fetchMock = serve()
+    render(<App />)
+    fireEvent.change(input(), { target: { value: '休學' } })
+    fireEvent.keyDown(input(), { key: 'Enter', isComposing: true })
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('marks the running question as aborted when a new one is sent', async () => {
+    serve(pending(), answered('答二'))
+    const user = userEvent.setup()
+    render(<App />)
+    await user.type(input(), '題一{Enter}')
+    expect(screen.getByText('正在找相關條文…')).toBeInTheDocument()
+    await user.type(input(), '題二{Enter}')
+    await screen.findByText('答二')
+    expect(screen.getByText('已中止：你送出了新問題')).toBeInTheDocument()
+  })
+})
+
+describe('errors and refusals', () => {
+  it('retries the same question in place', async () => {
     const error = {
       request_id: RID,
       status: 502,
@@ -77,73 +139,139 @@ describe('App', () => {
     }
     const fetchMock = serve(
       sse(['retrieval', { request_id: RID, retrieval: fakeRetrieval }], ['error', error]),
-      sse(
-        ['retrieval', { request_id: RID, retrieval: fakeRetrieval }],
-        ['answer', { request_id: RID, answer: fakeAnswer }],
-      ),
+      answered(),
     )
     const user = userEvent.setup()
     render(<App />)
 
-    await user.type(screen.getByLabelText('輸入你的校規問題'), '休學{Enter}')
-    await user.click(await screen.findByRole('button', { name: '用同一題重試' }))
+    await user.type(input(), '休學{Enter}')
+    await user.click(await screen.findByRole('button', { name: '重試' }))
 
     expect(await screen.findByText(fakeAnswer.answer)).toBeInTheDocument()
-    expect(fetchMock).toHaveBeenCalledTimes(2)
     expect(fetchMock.mock.calls[1]?.[1].body).toBe(fetchMock.mock.calls[0]?.[1].body)
+    expect(document.querySelectorAll('main section')).toHaveLength(1)
   })
 
-  it('hides developer info by default and lists only uncited hits as related', async () => {
-    serve(
-      sse(
-        ['retrieval', { request_id: RID, retrieval: fakeRetrieval }],
-        ['answer', { request_id: RID, answer: fakeAnswer }],
-      ),
-    )
+  it('shows a refusal', async () => {
+    serve(answered('查無規定。', { refused: true, citations: [] }))
+    render(<App />)
+    await userEvent.setup().type(input(), '學餐{Enter}')
+    expect(await screen.findByText('校規中查無相關規定')).toBeInTheDocument()
+  })
+})
+
+describe('default expanded citation', () => {
+  it('opens only the first citation of the first answer', async () => {
+    render(<App />)
+    await askAll(['題一', '答一'], ['題二', '答二'])
+    expect(openStates()).toEqual(['true', 'false'])
+  })
+
+  it('keeps restored answers collapsed; the first new answer opens', async () => {
+    const { unmount } = render(<App />)
+    await askAll(['題一', '答一'])
+    unmount()
+
+    render(<App />)
+    expect(openStates()).toEqual(['false'])
+    await askAll(['題二', '答二'])
+    expect(openStates()).toEqual(['false', 'true'])
+  })
+})
+
+describe('history', () => {
+  it('is still there after a reload, and feedback still works', async () => {
+    const { unmount } = render(<App />)
+    await askAll(['題一', '答一'])
+    unmount()
+
+    render(<App />)
+    expect(screen.getByText('答一')).toBeInTheDocument()
+    const fetchMock = vi.fn().mockResolvedValue(new Response(null, { status: 204 }))
+    vi.stubGlobal('fetch', fetchMock)
+    await userEvent.setup().click(screen.getByRole('button', { name: '有幫助' }))
+    expect(await screen.findByText('感謝回饋')).toBeInTheDocument()
+    expect(JSON.parse(fetchMock.mock.calls[0]?.[1].body).request_id).toBe(RID)
+  })
+
+  it('cannot be cleared while an answer is being generated', async () => {
+    serve(pending())
     const user = userEvent.setup()
     render(<App />)
+    await user.type(input(), '題一{Enter}')
+    expect(clearButton()).toHaveAttribute('aria-disabled', 'true')
+    expect(clearButton()).toHaveAttribute('title', '回答產生中，完成後才能清除')
+    await user.click(clearButton())
+    expect(screen.getByText('題一')).toBeInTheDocument()
+  })
 
+  it('does nothing when there is nothing to clear', async () => {
+    render(<App />)
+    await userEvent.setup().click(clearButton())
+    expect(screen.queryByText('已清除紀錄')).not.toBeInTheDocument()
+  })
+
+  it('goes back to the home page and can be undone', async () => {
+    render(<App />)
+    const user = await askAll(['題一', '答一'])
+    await user.click(clearButton())
+    expect(screen.queryByText('答一')).not.toBeInTheDocument()
+    expect(screen.getByText('試試看')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: '復原' }))
+    expect(screen.getByText('答一')).toBeInTheDocument()
+    expect(screen.queryByText('試試看')).not.toBeInTheDocument()
+    expect(window.localStorage.getItem(HISTORY_KEY)).not.toBeNull()
+  })
+
+  it('deletes the record only after the undo time', async () => {
+    render(<App />)
+    await askAll(['題一', '答一'])
+    vi.useFakeTimers()
+    fireEvent.click(clearButton())
+    expect(window.localStorage.getItem(HISTORY_KEY)).not.toBeNull()
+    act(() => vi.advanceTimersByTime(UNDO_MS))
+    expect(window.localStorage.getItem(HISTORY_KEY)).toBeNull()
+    expect(screen.queryByRole('button', { name: '復原' })).not.toBeInTheDocument()
+  })
+
+  it('a new question during the undo time becomes the first turn', async () => {
+    render(<App />)
+    const user = await askAll(['題一', '答一'])
+    await user.click(clearButton())
+    await askAll(['題二', '答二'])
+    expect(document.querySelectorAll('main section')).toHaveLength(1)
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: '復原' })).not.toBeInTheDocument(),
+    )
+    expect(window.localStorage.getItem(HISTORY_KEY)).not.toContain('題一')
+  })
+})
+
+describe('debug mode', () => {
+  it('hides developer info by default and lists only uncited hits as related', async () => {
+    render(<App />)
     expect(screen.queryByRole('spinbutton')).not.toBeInTheDocument()
-    await user.type(screen.getByLabelText('輸入你的校規問題'), '休學{Enter}')
-    await screen.findByText(fakeAnswer.answer)
-
+    await askAll(['休學', '答一'])
     expect(screen.queryByText('18.42')).not.toBeInTheDocument()
     expect(screen.queryByText(/fake-llm/)).not.toBeInTheDocument()
-    const related = screen.getByText(/其他相關條文/).closest('details')!
+    const related = screen.getByRole('button', { name: /其他相關條文/ }).parentElement!
     expect(within(related).getByText('假學則 第28條')).toBeInTheDocument()
     expect(within(related).queryByText('假學則 第3條')).not.toBeInTheDocument()
   })
 
-  it('shows k, scores and model info in debug mode', async () => {
-    const fetchMock = serve(
-      sse(
-        ['retrieval', { request_id: RID, retrieval: fakeRetrieval }],
-        ['answer', { request_id: RID, answer: fakeAnswer }],
-      ),
-    )
+  it('shows k, scores and model info', async () => {
+    const fetchMock = serve(answered())
     const user = userEvent.setup()
     render(<App debug />)
-
     const k = screen.getByRole('spinbutton')
     await user.clear(k)
     await user.type(k, '3')
-    await user.type(screen.getByLabelText('輸入你的校規問題'), '休學{Enter}')
+    await user.type(input(), '休學{Enter}')
     await screen.findByText(fakeAnswer.answer)
 
     expect(JSON.parse(fetchMock.mock.calls[0]?.[1].body).k).toBe(3)
     expect(screen.getByText('18.42')).toBeInTheDocument()
     expect(screen.getByText(/fake-llm/)).toBeInTheDocument()
-  })
-
-  it('does not submit a blank question', async () => {
-    const fetchMock = serve()
-    const user = userEvent.setup()
-    render(<App />)
-
-    await user.type(screen.getByLabelText('輸入你的校規問題'), '   {Enter}')
-
-    expect(fetchMock).not.toHaveBeenCalled()
-    expect(screen.getByLabelText('輸入你的校規問題')).toHaveValue('   ')
-    expect(screen.getByRole('button', { name: '送出' })).toBeDisabled()
   })
 })

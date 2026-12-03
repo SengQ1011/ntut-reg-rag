@@ -42,7 +42,105 @@ html.theme-fade *:not(.theme-wheel):not(.theme-spoke) {
     stroke 0.6s !important;
 }
 
+/* ── 條文列展開 ── */
+.chev {
+  transition: transform 0.2s ease;
+}
+.chev.on {
+  transform: rotate(90deg);
+}
+.xw {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    grid-template-rows 0.22s ease,
+    opacity 0.16s ease,
+    visibility 0s linear 0.22s;
+}
+.xw.on {
+  grid-template-rows: 1fr;
+  opacity: 1;
+  visibility: visible;
+  transition:
+    grid-template-rows 0.26s ease,
+    opacity 0.22s ease 0.04s,
+    visibility 0s;
+}
+/* 外層整組收合時，裡面展開的列也要藏（不然 Tab 會跑進看不到的連結） */
+.xw:not(.on) .xw.on {
+  visibility: hidden;
+}
+
+/* ── 生成中 ── */
+@keyframes dot-pulse {
+  0%,
+  100% {
+    opacity: 0.35;
+    transform: scale(0.85);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+@keyframes shimmer {
+  0% {
+    background-position: 100% 0;
+  }
+  100% {
+    background-position: -100% 0;
+  }
+}
+.dot-pulse {
+  animation: dot-pulse 1.2s ease-in-out infinite;
+}
+.skeleton {
+  height: 14px;
+  border-radius: 7px;
+  background: linear-gradient(
+    90deg,
+    var(--bg-skeleton) 25%,
+    var(--bg-skeleton-hi) 50%,
+    var(--bg-skeleton) 75%
+  );
+  background-size: 200% 100%;
+  animation: shimmer 1.6s linear infinite;
+}
+
+/* ── toast、復原膠囊 ── */
+.toast {
+  opacity: 0;
+  visibility: hidden;
+  transform: translate(-50%, 8px);
+  transition:
+    opacity 0.18s ease-in,
+    transform 0.18s ease-in,
+    visibility 0s linear 0.18s;
+}
+.toast.on {
+  opacity: 1;
+  visibility: visible;
+  transform: translate(-50%, 0);
+  transition:
+    opacity 0.22s ease-out,
+    transform 0.22s ease-out,
+    visibility 0s;
+}
+
 @media (prefers-reduced-motion: reduce) {
+  .chev,
+  .xw,
+  .xw.on,
+  .toast,
+  .toast.on {
+    transition: none;
+  }
+  .dot-pulse,
+  .skeleton {
+    animation: none;
+  }
   .theme-wheel {
     transition: none;
   }
