@@ -42,6 +42,10 @@ dev set 在 11/26 凍結（tag `dev-v1`），之後才開始調參。先出題�
 ## 回歸基準（eval/baseline.json）
 - CI 會跑 bm25 的 dev set run 檔，Recall@5 比 `eval/baseline.json` 掉超過 0.02 就失敗：
   `uv run python -m regrag.evaluation.regression --run eval/runs/bm25.trec`
-- 基準檔記錄 qrels 的 sha256；qrels 改過就要重建基準，否則 CI 直接失敗。
-- 更新基準（加 `--update`）只在兩種情況：檢索確實變好，或 qrels 修正。PR 說明要列出新舊數字與原因；
+- 基準檔記錄 dev set 的指紋（解析後的 qrels 與題目文字，不受換行、BOM、行序影響）；
+  qrels 或題目改過就要重建基準，否則 CI 直接失敗。
+- 更新基準（加 `--update`）只在三種情況：檢索確實變好、qrels 或題目修正，或 ① 的 chunks 改版
+  （法規變多，干擾條文也變多，檢索沒改 Recall@5 也可能掉）。PR 說明要貼上 `--update` 印出的新舊數字與原因；
   不可為了讓 CI 變綠而調低基準。
+- `--update` 前先確認 run 是完整的：有「run 缺少 N 題」的提醒時，先查清楚再更新。
+- ① 改到 chunk_id 時，資料對照檢查會擋下 PR：`eval/dev.qrels` 與 `eval/baseline.json` 要在同一個 PR 一起改。
