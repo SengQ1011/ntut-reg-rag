@@ -121,9 +121,10 @@ shadcn 的變數改成指向上面的值，讓 `components/ui/` 的元件也跟�
 
 ## 4. 字型與版面
 
-- 字型：內文 Noto Sans TC（400／500／700），標題和條文引文用 Noto Serif TC（600／700），從 Google Fonts 載入（設計稿 `<helmet>` 第一行）。`font-family` 要有 `system-ui, sans-serif` 的備援。
-  ⚠️ demo 現場如果沒網路，字型會退回系統字，版面不會壞但字會不一樣。要完全離線就改用本機字型檔，這件事先不做。
-- 現有的 Geist 字型可以拿掉。
+- 字型：內文 Noto Sans TC（400／500／700），標題和條文引文用 Noto Serif TC（600／700）。
+  **用本機字型，不要連 Google Fonts**（demo 現場可能沒網路）：裝 `@fontsource/noto-sans-tc`、`@fontsource/noto-serif-tc`，在 `main.tsx` 只 import 用到的字重（例如 `@fontsource/noto-sans-tc/400.css`）。這兩個套件已經用 `unicode-range` 切好，瀏覽器只會下載頁面上出現的字。設計稿 `<helmet>` 第一行的 Google Fonts 連結不要照抄。
+  `font-family` 要有 `system-ui, sans-serif` 的備援。
+- 現有的 Geist 字型（`@fontsource-variable/geist`）拿掉。
 - 桌機：內容欄最寬 880px、置中；空白頁說明最寬 520px。頁面寬度斷點：1040px（題目導覽變窄、會自動隱藏）、760px（切成手機版）。
 - 整頁結構（由上到下）：固定標題列 → 可捲動的對話區 → 固定在底部的輸入區（輸入膠囊＋「回答由 AI 產生，僅供參考，請以原文條文為準。」）。
 - 對話區上緣有約 56px 的淡出漸層；輸入區上方用 `--bg-page` → `--bg-page-fade` 的漸層蓋住捲到後面的內容（設計稿 62% 處開始實色）。
@@ -138,7 +139,8 @@ interface Turn {
   id: string            // 前端產生，例如 crypto.randomUUID()
   query: string
   k: number
-  state: AskState       // 沿用 askState.ts，不含 idle
+  state: AskState | { phase: 'aborted'; query: string; k: number }
+                        // 沿用 askState.ts（不含 idle），另外加「已中止」
   restored: boolean     // 從 localStorage 還原的
 }
 ```
@@ -147,7 +149,8 @@ interface Turn {
 
 ### 5.2 動作
 
-- **送出新問題**：同一時間最多一題在跑。有題目在跑時，先中止它、把那一題從清單**移除**（沿用現在「新問題取代舊請求」），再在最後新增一題。送出後對話區捲到最底。
+- **送出新問題**：同一時間最多一題在跑。有題目在跑時，先中止它的請求，**那一題留在清單裡、改成 `aborted`**，再在最後新增一題。送出後對話區捲到最底。
+  `aborted` 的畫面做簡單就好：提問泡泡照常，下面一張小卡片（`--bg-surface`、`--border-card` 外框），一行 `--fg-muted` 文字「已中止：你送出了新問題」。沒有重試按鈕、沒有條文、沒有 👍👎。不存進 localStorage。在題目導覽裡照常算一題。
 - **重試**：只有**最後一題**是 `error` 而且 `error.retryable` 時才有重試按鈕。重試是**就地換掉那一題**（同一個位置、同一個 query／k），不新增。
 - **清除紀錄**：見 §9.2。生成中（任何一題是 `retrieving`／`generating`）不能清除。
 - **回饋**：每題的回饋元件用 `requestId` 當 `key`，換了回答就重置。從 localStorage 還原的題目也要能按 👍👎（requestId 有存）。回饋送過與否**不存**，重新整理後可以再按，後端會多收一筆，可以接受。
@@ -161,7 +164,7 @@ interface Turn {
 
 - key：`regrag.history.v1`（對話）、`regrag.theme`（`'light'`／`'dark'`）。
 - 只存 `done` 的題（含拒答）：`{ id, query, k, requestId, answer }`，`answer` 是完整的 `Answer` JSON。`error` 和進行中的題不存。最多 20 題，超過丟最舊的。
-- 每次有題目變成 `done`、清除生效時寫入。
+- 每次有題目變成 `done`、清除生效時寫入。存的時候 `aborted`／`error` 的題直接略過（重新整理後就不見）。
 - 讀寫都包 `try/catch`；失敗就只存在記憶體，頁面不能壞。
 - 載入時檢查形狀（至少 `answer.answer` 是字串、`answer.citations` 和 `answer.retrieval.hits` 是陣列）；不對就整份丟掉、清空這個 key。
 - 不要把提問內容寫進 console 或送到任何伺服器（除了原本的 `/ask`、`/feedback`）。
@@ -240,8 +243,9 @@ interface Turn {
   - 另外輸出 `fetched_date`：`data/manifest.csv` 裡 `fetched_at` 最新那一天（`YYYY-MM-DD`），讀不到就是 null。
   - 寫到 `web/src/data/regulations.gen.json`：`{ "fetched_date": "...", "regulations": [...] }`，key 排序固定、結尾換行，讓 diff 乾淨。
 - `web/package.json` 加 `"gen:regulations": "uv run python ../scripts/export_regulations.py ../data/chunks.jsonl src/data/regulations.gen.json && prettier --write src/data/regulations.gen.json"`。
-- **產生的 JSON 要 commit**（跟 `schema.gen.ts` 一樣），這樣只裝 Node 也能 build 和跑測試。資料更新（重切 chunks）後要重跑。
-- ⚠️ `feat/api` 目前**沒有** `data/chunks.jsonl`（在 main 上，目前 62 部法規、777 條）。merge main 之後再跑；在那之前可以用 `git show origin/main:data/chunks.jsonl > /tmp/chunks.jsonl` 當輸入。
+- **產生的 JSON 要 commit**（跟 `schema.gen.ts` 一樣），這樣 `npm run dev`、`npm test` 不用先跑 Python。法規有增減（重切 chunks）後要重跑 `npm run gen:regulations`。
+- CI（`.github/workflows/ci.yml` 的 web job，已經有裝 uv）在 `gen:api` 那行後面加一行：`npm run gen:regulations && git diff --exit-code -- src/data/regulations.gen.json`，忘了重新產生就會擋下來。
+- `feat/api` 目前沒有 `data/chunks.jsonl`（在 main 上，目前 62 部法規、777 條）。**做這一節之前先 merge main。**
 - 腳本要有 pytest（用 `tests/fixtures` 的假 chunks，`doc_id` 以 `fake-` 開頭）：分組與順序、去掉前綴、`amended_date` 是 null、manifest 不存在。
 
 ### 8.2 畫面
@@ -347,7 +351,7 @@ web/src/
 
 ## 13. 測試（Vitest，一律 mock fetch）
 
-- `historyState`：新增一題；送新問題取代進行中那題；重試只換最後一題、非 retryable 不能重試；晚到的舊事件被忽略；清除與復原。
+- `historyState`：新增一題；送新問題時進行中那題變成 `aborted`、新題加在最後；重試只換最後一題、非 retryable 不能重試；晚到的舊事件被忽略；清除與復原。
 - `storage`：只存 done；超過 20 題丟最舊；壞掉的 JSON、形狀不對整份丟掉；localStorage 丟例外時不壞。
 - `App`：連問三題都在畫面上；重新整理（重新 render 並讀 localStorage）後還在；生成中清除按鈕 `aria-disabled`；清除後出現首頁和「復原」，點復原回來；5 秒後 localStorage 被清掉（用 fake timers）；第一則回答的第一條引用展開、其他收合、還原的回答全部收合；拒答點「查看收錄的法規」打開清單、搜尋可以篩選。
 - 測試環境裡 `matchMedia` 設成 reduce，讓動畫直接跳過，不要在測試裡等動畫。
@@ -361,10 +365,12 @@ web/src/
 4. 桌機、手機寬度、淺色、深色各看一次；系統開「減少動態效果」再看一次清除和深色切換。
 5. 清除 → 復原；清除 → 等 5 秒 → 重新整理，確認紀錄真的不見。
 
-## 15. 尚未決定（實作前要問）
+## 15. 已確認的決定（2026-12-04）
 
-- 送出新問題時如果上一題還在生成：目前規格是「中止並移除上一題」。如果想保留成「已中止」的卡片，要先確認。
-- 字型是否要改成本機檔（demo 現場網路不穩時）。
+- 送出新問題時上一題還在生成：上一題留一張「已中止」卡片（§5.2）。
+- 字型用本機檔（§4）。
+- 收錄清單 JSON commit 進 repo，CI 檢查有沒有忘了重新產生（§8.1）。
+- 標題列不放副標（以後可能收錄教務處以外的法規，所以不寫單位）。
 
 ## 16. 注意
 
