@@ -6,6 +6,7 @@ import { fakeAnswer, fakeRetrieval } from '@/api/fixtures'
 import type { Answer } from '@/api/types'
 import { HISTORY_KEY } from '@/features/history/storage'
 import { UNDO_MS } from '@/features/history/useHistory'
+import { REGULATIONS } from '@/features/regulations/regulations'
 
 import App from './App'
 
@@ -157,6 +158,39 @@ describe('errors and refusals', () => {
     render(<App />)
     await userEvent.setup().type(input(), '學餐{Enter}')
     expect(await screen.findByText('校規中查無相關規定')).toBeInTheDocument()
+  })
+})
+
+describe('regulations', () => {
+  async function openList() {
+    serve(answered('查無規定。', { refused: true, citations: [] }))
+    const user = userEvent.setup()
+    render(<App />)
+    await user.type(input(), '學餐{Enter}')
+    const opener = await screen.findByRole('button', { name: '查看收錄的法規' })
+    await user.click(opener)
+    return { user, opener, dialog: screen.getByRole('dialog', { name: '收錄的法規' }) }
+  }
+
+  it('opens from a refusal and lists the real data', async () => {
+    const { dialog } = await openList()
+    expect(within(dialog).getByText(`${REGULATIONS.length} 部`)).toBeInTheDocument()
+    expect(within(dialog).getAllByRole('listitem')).toHaveLength(REGULATIONS.length)
+  })
+
+  it('filters by name', async () => {
+    const { user, dialog } = await openList()
+    await user.type(within(dialog).getByLabelText('搜尋法規名稱'), '學則')
+    const matching = REGULATIONS.filter(({ title }) => title.includes('學則'))
+    expect(within(dialog).getByText(`符合 ${matching.length} 部`)).toBeInTheDocument()
+    expect(within(dialog).getAllByRole('listitem')).toHaveLength(matching.length)
+  })
+
+  it('closes with Escape and returns the focus', async () => {
+    const { user, opener } = await openList()
+    await user.keyboard('{Escape}')
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    await waitFor(() => expect(opener).toHaveFocus())
   })
 })
 

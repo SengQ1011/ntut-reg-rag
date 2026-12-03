@@ -273,6 +273,16 @@ html.theme-fade *:not(.theme-wheel):not(.theme-spoke) {
     transform: translateY(105%);
   }
 }
+@keyframes drawer-in {
+  from {
+    transform: translateX(105%);
+  }
+}
+@keyframes drawer-out {
+  to {
+    transform: translateX(105%);
+  }
+}
 @keyframes sheet-out {
   to {
     transform: translateY(105%);
@@ -283,6 +293,20 @@ html.theme-fade *:not(.theme-wheel):not(.theme-spoke) {
 }
 .scrim[data-state='closed'] {
   animation: fade-out 0.2s ease-in forwards;
+}
+.side-drawer[data-state='open'] {
+  animation: drawer-in 0.3s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.side-drawer[data-state='closed'] {
+  animation: drawer-out 0.24s ease-in forwards;
+}
+@media (max-width: 760px) {
+  .side-drawer[data-state='open'] {
+    animation-name: sheet-in;
+  }
+  .side-drawer[data-state='closed'] {
+    animation-name: sheet-out;
+  }
 }
 .bottom-sheet[data-state='open'] {
   animation: sheet-in 0.3s cubic-bezier(0.2, 0.8, 0.2, 1);
@@ -296,7 +320,8 @@ html.theme-fade *:not(.theme-wheel):not(.theme-spoke) {
   .falling main section > *,
   .restored main section > *,
   .scrim[data-state],
-  .bottom-sheet[data-state] {
+  .bottom-sheet[data-state],
+  .side-drawer[data-state] {
     animation: none;
   }
   .question-rail,

@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Trash2 } from 'lucide-react'
 
 import { ASK_LIMITS } from '@/api/types'
@@ -13,6 +13,8 @@ import { Hero } from '@/features/home/Hero'
 import { JumpPill } from '@/features/nav/JumpPill'
 import { QuestionRail } from '@/features/nav/QuestionRail'
 import { useThreadScroll } from '@/features/nav/useThreadScroll'
+import { FETCHED_DATE, REGULATIONS } from '@/features/regulations/regulations'
+import { RegulationsDrawer } from '@/features/regulations/RegulationsDrawer'
 import { ThreadTurn } from '@/features/thread/ThreadTurn'
 import { cn } from '@/lib/utils'
 
@@ -23,6 +25,7 @@ const PLACEHOLDER_NEXT = '新問題請寫完整，我不會記得上一題'
 export default function App({ debug = false }: { debug?: boolean }) {
   const { turns, expandedTurnId, busy, canUndo, ask, retry, clear, undo } = useHistory()
   const toast = useToast()
+  const [docsOpener, setDocsOpener] = useState<HTMLElement | null>(null)
   const scrollerRef = useRef<HTMLDivElement>(null)
   const scroll = useThreadScroll(scrollerRef, turns)
   const clearing = useClearAnimation(scrollerRef, clear, turns.length)
@@ -81,6 +84,7 @@ export default function App({ debug = false }: { debug?: boolean }) {
                 expandFirst={turn.id === expandedTurnId}
                 onRetry={canRetry(turns, turn.id) ? () => retry(turn.id) : undefined}
                 onToast={toast.show}
+                onShowRegulations={setDocsOpener}
                 debug={debug}
               />
             ))
@@ -110,6 +114,12 @@ export default function App({ debug = false }: { debug?: boolean }) {
       </footer>
       <Toast on={toast.on}>{toast.text}</Toast>
       <UndoToast on={canUndo} onUndo={onUndo} />
+      <RegulationsDrawer
+        regulations={REGULATIONS}
+        fetchedDate={FETCHED_DATE}
+        opener={docsOpener}
+        onClose={() => setDocsOpener(null)}
+      />
     </div>
   )
 }

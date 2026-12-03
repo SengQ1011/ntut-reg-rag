@@ -13,7 +13,8 @@
     "typecheck": "tsc -b",
     "test": "vitest run",
     "test:watch": "vitest",
-    "gen:api": "uv run python ../scripts/export_openapi.py node_modules/.tmp/openapi.json && openapi-typescript node_modules/.tmp/openapi.json -o src/api/schema.gen.ts && prettier --write src/api/schema.gen.ts"
+    "gen:api": "uv run python ../scripts/export_openapi.py node_modules/.tmp/openapi.json && openapi-typescript node_modules/.tmp/openapi.json -o src/api/schema.gen.ts && prettier --write src/api/schema.gen.ts",
+    "gen:regulations": "uv run python ../scripts/export_regulations.py ../data/chunks.jsonl src/data/regulations.gen.json && prettier --write src/data/regulations.gen.json"
   },
   "dependencies": {
     "@fontsource/noto-sans-tc": "^5.3.1",

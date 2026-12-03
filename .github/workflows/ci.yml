@@ -39,6 +39,8 @@ jobs:
       - run: npm ci
       # 後端 API 改了卻沒重新產生前端型別，這一步會失敗
       - run: npm run gen:api && git diff --exit-code -- src/api/schema.gen.ts
+      # chunks 改了卻沒重新產生「收錄的法規」清單，這一步會失敗
+      - run: npm run gen:regulations && git diff --exit-code -- src/data/regulations.gen.json
       - run: npm run lint
       - run: npm run format:check
       - run: npm run typecheck
