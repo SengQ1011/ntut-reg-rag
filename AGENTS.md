@@ -36,6 +36,7 @@
 - 產生 dev set run 檔（bm25 與 baseline）：uv run python scripts/run_retrieval.py
 - 問答（未實作）：uv run python -m regrag.ask "問題"
 - 評估：uv run python -m regrag.evaluation.run_eval --run eval/runs/xxx.trec [--qrels eval/dev.qrels] [--per-query]
+- 回歸檢查（CI 也跑）：uv run python -m regrag.evaluation.regression --run eval/runs/bm25.trec [--update]
 - 啟動 API（含 build 好的網頁）：uv run python -m regrag.api（request log 寫到 logs/）
 - 網頁開發：先啟動 API，再 cd web && npm install && npm run dev（/ask 等請求會轉給 :8000）
 - 網頁 build：cd web && npm run build，之後 uv run python -m regrag.api 就能直接開網頁
