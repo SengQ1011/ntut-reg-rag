@@ -248,6 +248,20 @@ describe('history', () => {
   })
 })
 
+describe('question navigation', () => {
+  it('appears with two or more questions', async () => {
+    render(<App />)
+    await askAll(['題一', '答一'])
+    expect(screen.queryByRole('navigation')).not.toBeInTheDocument()
+    await askAll(['題二', '答二'])
+    const nav = screen.getByRole('navigation', { name: '跳到之前的問題' })
+    expect(within(nav).getByRole('link', { name: '第 2 題：題二' })).toHaveAttribute(
+      'aria-current',
+      'true',
+    )
+  })
+})
+
 describe('debug mode', () => {
   it('hides developer info by default and lists only uncited hits as related', async () => {
     render(<App />)

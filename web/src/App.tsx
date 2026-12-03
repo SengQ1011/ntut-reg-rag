@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef } from 'react'
+import { useEffect, useRef } from 'react'
 import { Trash2 } from 'lucide-react'
 
 import { ASK_LIMITS } from '@/api/types'
@@ -7,9 +7,14 @@ import { Toast, UndoToast } from '@/components/Toast'
 import { useToast } from '@/components/useToast'
 import { AskForm } from '@/features/ask/AskForm'
 import { canRetry } from '@/features/history/historyState'
+import { useClearAnimation } from '@/features/history/useClearAnimation'
 import { useHistory } from '@/features/history/useHistory'
 import { Hero } from '@/features/home/Hero'
+import { JumpPill } from '@/features/nav/JumpPill'
+import { QuestionRail } from '@/features/nav/QuestionRail'
+import { useThreadScroll } from '@/features/nav/useThreadScroll'
 import { ThreadTurn } from '@/features/thread/ThreadTurn'
+import { cn } from '@/lib/utils'
 
 const PLACEHOLDER_EMPTY = '問校規，例如「學生申請雙主修需要符合哪些條件？」'
 const PLACEHOLDER_NEXT = '新問題請寫完整，我不會記得上一題'
@@ -19,25 +24,37 @@ export default function App({ debug = false }: { debug?: boolean }) {
   const { turns, expandedTurnId, busy, canUndo, ask, retry, clear, undo } = useHistory()
   const toast = useToast()
   const scrollerRef = useRef<HTMLDivElement>(null)
-  const lastId = turns.at(-1)?.id
-
-  // 進頁面、送出新問題、復原後都捲到最底
-  useLayoutEffect(() => {
-    const scroller = scrollerRef.current
-    if (scroller) scroller.scrollTop = lastId ? scroller.scrollHeight : 0
-  }, [lastId])
+  const scroll = useThreadScroll(scrollerRef, turns)
+  const clearing = useClearAnimation(scrollerRef, clear, turns.length)
+  const questions = turns.map((turn) => turn.query)
+  const nav = { questions, active: scroll.active, onJump: scroll.jump }
+  const hasNav = turns.length > 1
 
   const { hide } = toast
   useEffect(() => {
     if (canUndo) hide() // 和復原膠囊同一個位置，不要疊在一起
   }, [canUndo, hide])
 
+  const onAsk = (query: string, k: number) => {
+    // 還在掉落就送出新問題：視同清除已生效
+    if (clearing.phase === 'falling') clearing.finish()
+    ask(query, k)
+  }
   const onClear = () => {
-    if (!busy) clear()
+    if (!busy && turns.length > 0 && clearing.phase !== 'falling') clearing.start()
+  }
+  const onUndo = () => {
+    clearing.restore()
+    undo()
   }
 
   return (
-    <div className="relative flex h-dvh flex-col overflow-hidden bg-(--bg-page)">
+    <div
+      className={cn(
+        'relative flex h-dvh flex-col overflow-hidden bg-(--bg-page)',
+        clearing.phase !== 'idle' && clearing.phase,
+      )}
+    >
       <Header>
         <button
           type="button"
@@ -51,10 +68,10 @@ export default function App({ debug = false }: { debug?: boolean }) {
           <span className="mobile:hidden">清除紀錄</span>
         </button>
       </Header>
-      <div ref={scrollerRef} className="chat-scroller">
+      <div ref={scrollerRef} onScroll={scroll.onScroll} className="chat-scroller">
         <main className="mx-auto flex w-full max-w-[880px] flex-col gap-12 px-8 pt-12 pb-[156px] mobile:gap-10 mobile:px-3.5 mobile:pt-5 mobile:pb-[168px]">
           {turns.length === 0 ? (
-            <Hero onAsk={(query) => ask(query, ASK_LIMITS.defaultK)} />
+            <Hero onAsk={(query) => onAsk(query, ASK_LIMITS.defaultK)} />
           ) : (
             turns.map((turn, index) => (
               <ThreadTurn
@@ -70,20 +87,29 @@ export default function App({ debug = false }: { debug?: boolean }) {
           )}
         </main>
       </div>
+      {hasNav && <QuestionRail {...nav} scrolling={scroll.scrolling} />}
       <footer className="composer-dock pointer-events-none absolute inset-x-0 bottom-0 pt-7 pb-2.5">
         <div className="pointer-events-auto mx-auto flex max-w-[880px] flex-col gap-2 px-8 mobile:px-3">
-          <AskForm
-            onAsk={ask}
-            placeholder={turns.length === 0 ? PLACEHOLDER_EMPTY : PLACEHOLDER_NEXT}
-            showK={debug}
-          />
+          <div
+            className={cn(
+              'composer-flip',
+              hasNav && scroll.active < turns.length - 1 && 'navigating',
+            )}
+          >
+            <AskForm
+              onAsk={onAsk}
+              placeholder={turns.length === 0 ? PLACEHOLDER_EMPTY : PLACEHOLDER_NEXT}
+              showK={debug}
+            />
+            {hasNav && <JumpPill {...nav} />}
+          </div>
           <p className="text-center text-xs text-(--fg-muted)">
             回答由 AI 產生，僅供參考，請以原文條文為準。
           </p>
         </div>
       </footer>
       <Toast on={toast.on}>{toast.text}</Toast>
-      <UndoToast on={canUndo} onUndo={undo} />
+      <UndoToast on={canUndo} onUndo={onUndo} />
     </div>
   )
 }
