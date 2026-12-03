@@ -1,0 +1,4 @@
+{"chunk_id":"fake-a#art1","doc_id":"fake-a","doc_title":"（測試）fake-a","article_no":"第1條","text":"測試條文。","source_url":"https://example.com/fake-a","office":"教務處","amended_date":null,"applies_to":null,"raw_sha256":"0000"}
+{"chunk_id":"fake-a#art2","doc_id":"fake-a","doc_title":"（測試）fake-a","article_no":"第2條","text":"測試條文。","source_url":"https://example.com/fake-a","office":"教務處","amended_date":null,"applies_to":null,"raw_sha256":"0000"}
+{"chunk_id":"fake-b#art1","doc_id":"fake-b","doc_title":"（測試）fake-b","article_no":"第1條","text":"測試條文。","source_url":"https://example.com/fake-b","office":"教務處","amended_date":null,"applies_to":null,"raw_sha256":"0000"}
+{"chunk_id":"fake-c#art1","doc_id":"fake-c","doc_title":"（測試）fake-c","article_no":"第1條","text":"測試條文。","source_url":"https://example.com/fake-c","office":"教務處","amended_date":null,"applies_to":null,"raw_sha256":"0000"}
