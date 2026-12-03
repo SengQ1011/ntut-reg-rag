@@ -1,6 +1,6 @@
 """對 data/chunks.jsonl 執行全量一致性檢查。
 
-涵蓋逐條原文、chunk_id 唯一、條號連續、篇章歸屬與雜湊一致。
+涵蓋逐條 text 與解析結果一致、chunk_id 唯一、條號連續、篇章歸屬與雜湊一致。
 """
 
 import argparse
@@ -97,10 +97,12 @@ def _is_heading_of(line: str, chunk: Chunk) -> bool:
 
 
 def check_texts(parsed: ParsedDocument, chunks: list[Chunk]) -> list[str]:
-    """比對同一部法規各條的 text 與原文，每條最多回報一筆。
+    """比對同一部法規各條的 text 與 parse_pdf + chunk_text 的解析結果，每條最多回報一筆。
 
-    依序檢查：是全文子字串；去空白後等於接行前原文的同一條；
-    含換行等於解析結果的同一條。
+    依序檢查：是解析後全文的子字串；去空白後等於接行前原文切出的同一條；
+    含換行等於接行後切出的同一條。
+    基準與建檔用同一套程式，抓得到手改、舊版殘留與接行漏行，
+    抓不到 pypdf 抽字錯誤或頁首頁尾誤刪，這部分靠人工抽樣對照 PDF。
     """
     errors: list[str] = []
     flat_full = _bare(parsed.text)
@@ -236,7 +238,9 @@ def main(argv: list[str] | None = None) -> int:
         for err in errors:
             print(f"  - {err}")
         return 1
-    print("全量檢查通過：chunk_id 無重複、雜湊一致、逐條與原文一致、條號無漏切且連續、篇章一致。")
+    print(
+        "全量檢查通過：chunk_id 無重複、雜湊一致、text 與解析結果一致、條號無漏切且連續、篇章一致。"
+    )
     return 0
 
 

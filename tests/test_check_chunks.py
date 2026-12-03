@@ -1,4 +1,4 @@
-"""測試 regrag.ingest.check_chunks 的逐條原文、漏切、雜湊、chunk_id、條號與篇章檢查。"""
+"""測試 regrag.ingest.check_chunks 的逐條 text、漏切、雜湊、chunk_id、條號與篇章檢查。"""
 
 import csv
 import hashlib
