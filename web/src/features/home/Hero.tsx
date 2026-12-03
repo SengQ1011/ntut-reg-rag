@@ -11,7 +11,7 @@ const EXAMPLES = [
 export function Hero({ onAsk }: { onAsk: (query: string) => void }) {
   return (
     <div className="hero flex flex-col items-center gap-[18px] pt-[72px] text-center mobile:gap-3.5 mobile:pt-8">
-      <Logo className="size-16 mobile:size-14" />
+      <Logo className="size-16 mobile:size-[52px]" />
       <h1 className="font-serif text-[34px] font-bold tracking-[0.06em] mobile:text-[28px]">
         北科校規問答
       </h1>

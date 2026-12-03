@@ -11,6 +11,8 @@ const JUMP_MS = 700
 const RAIL_IDLE_MS = 1800
 /** 跳題時題目上緣和可視範圍上緣的距離 */
 const JUMP_OFFSET_PX = 16
+/** 自動對齊最新一題時，避開對話區上緣 56px 的淡出，提問才不會變淡 */
+const REVEAL_OFFSET_PX = 56
 
 const turnNodes = (scroller: HTMLElement) => [
   ...scroller.querySelectorAll<HTMLElement>('[data-turn]'),
@@ -49,7 +51,7 @@ export function useThreadScroll(scrollerRef: RefObject<HTMLElement | null>, turn
     const scroller = scrollerRef.current
     if (!scroller || !atBottom.current || !lastPhase) return
     const top = turnNodes(scroller).at(-1)?.offsetTop ?? 0
-    scroller.scrollTop = Math.max(0, top - JUMP_OFFSET_PX)
+    scroller.scrollTop = Math.max(0, top - REVEAL_OFFSET_PX)
   }, [scrollerRef, lastPhase])
 
   const onScroll = useCallback(() => {
