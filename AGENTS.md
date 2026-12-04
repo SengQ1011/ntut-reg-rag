@@ -11,8 +11,8 @@
   | `Chunk`（data/chunks.jsonl） | ① | `regrag.ingest.load_chunks(path) -> list[Chunk]` |
   | `RetrievalResult` | ② | `regrag.retrieval.search(query, k=10) -> RetrievalResult` |
   | `Answer` | ③ | `regrag.llm.answer(query, k=5, backend="ollama") -> Answer`；要先拿到檢索結果再拿回答時用 `regrag.llm.answer_steps(query, k=5, backend="ollama")` |
-  | `DevQuery`（eval/dev.jsonl、eval/holdout.jsonl） | ④ | `regrag.evaluation.load_queries(path) -> list[DevQuery]`（待 ④ 搬過去，目前在 `evaluation/run_eval.py`，② 的 `runfile.py` 另有一份要刪） |
-  | TREC run 檔（eval/runs/*.trec） | ④ 定格式（eval/guidelines.md），② 寫、④ 讀 | 兩邊要有往返測試：② 寫出的檔案 ④ 讀得回來 |
+  | `DevQuery`（eval/dev.jsonl、eval/holdout.jsonl） | ④ | `regrag.evaluation.load_queries(path) -> list[DevQuery]` |
+  | TREC run 檔（eval/runs/*.trec） | ④ 定格式（eval/guidelines.md），② 寫、④ 讀 | ② `regrag.retrieval.runfile.write_run` 寫、④ `regrag.evaluation.run_eval.load_run` 讀；往返測試在 `tests/test_trec_roundtrip.py` |
 
 - 讀寫共用資料前，先查上表，並搜尋 src/regrag/ 裡負責的模組有沒有入口。沒有就直接寫進負責的模組並匯出，
   再更新上表，不要在自己的模組另寫一份；開 PR 請該模組負責人 review。表太長時再搬到獨立文件。

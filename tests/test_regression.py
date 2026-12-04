@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 
+from regrag.evaluation import load_queries
 from regrag.evaluation.regression import (
     dev_fingerprint,
     find_regression,
@@ -15,7 +16,7 @@ from regrag.evaluation.regression import (
     main,
     save_baseline,
 )
-from regrag.evaluation.run_eval import load_qrels, load_queries
+from regrag.evaluation.run_eval import load_qrels
 
 FIX = Path(__file__).parent / "fixtures" / "eval"
 RUN = FIX / "small.trec"
