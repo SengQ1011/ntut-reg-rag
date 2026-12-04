@@ -227,6 +227,7 @@ def test_ablation_names_are_separate_from_default_presets():
         "bm25f-exp-rrf",
         "bm25-prf",
         "bm25-unigram",
+        "bm25-fold",
     )
 
 
@@ -339,6 +340,7 @@ def test_save_index_and_load_or_build_reject_non_indexable_variants(chunks, tmp_
         "bm25f-exp-rrf",
         "bm25-prf",
         "bm25-unigram",
+        "bm25-fold",
     ):
         with pytest.raises(ValueError, match="不支援索引存檔"):
             presets.save_index(name, chunks, tmp_path)
@@ -346,8 +348,8 @@ def test_save_index_and_load_or_build_reject_non_indexable_variants(chunks, tmp_
             presets.load_or_build(name, chunks, tmp_path)
 
 
-@pytest.mark.parametrize("name", ["bm25-prf", "bm25-unigram"])
-def test_prf_and_unigram_variants_rank_expected_chunks(chunks, name):
+@pytest.mark.parametrize("name", ["bm25-prf", "bm25-unigram", "bm25-fold"])
+def test_prf_unigram_fold_variants_rank_expected_chunks(chunks, name):
     ret = presets.build(name, chunks)
     assert ret.search("加退選", k=2).hits[0].chunk_id == "fake-xuanke#art3"
     assert ret.search("不及格", k=2).hits[0].chunk_id == "fake-xueze#art1"

@@ -605,6 +605,59 @@ class PRFRetriever:
         return _result(query, self.rank(query, k), start)
 
 
+# ---- 同文折疊（消融變體）----
+
+
+class FoldRetriever:
+    """同文折疊檢索器（降到尾端）：依 Chunk.text 逐字相等分組。
+
+    每組最高分代表留原位，其餘同文條文移至候選池內所有非折疊條文之後並維持原分數順序。
+    pool_k：折疊前向 base 取的候選筆數下限（實際取 max(pool_k, k)）。
+    輸出依 rank 排序，score 保留原檢索分數、不保證遞減。
+    """
+
+    def __init__(
+        self,
+        base: BM25Retriever,
+        *,
+        pool_k: int = 50,
+    ) -> None:
+        if pool_k < 1:
+            raise ValueError("pool_k 必須 >= 1")
+        self.base = base
+        self.pool_k = pool_k
+        # 預先依 Chunk.text 逐字分組：chunk_id → 組編號
+        text_to_group: dict[str, int] = {}
+        self.chunk_group: dict[str, int] = {}
+        for chunk in base.chunks:
+            gid = text_to_group.setdefault(chunk.text, len(text_to_group))
+            self.chunk_group[chunk.chunk_id] = gid
+
+    def rank(self, query: str, k: int = 10) -> list[Hit]:
+        if k < 1:
+            raise ValueError("k 必須 >= 1")
+        pool = self.base.rank(query, max(self.pool_k, k))
+        kept: list[Hit] = []
+        demoted: list[Hit] = []
+        seen_groups: set[int] = set()
+        for hit in pool:
+            gid = self.chunk_group[hit.chunk_id]
+            if gid not in seen_groups:
+                seen_groups.add(gid)
+                kept.append(hit)
+            else:
+                demoted.append(hit)
+        ordered = (kept + demoted)[:k]
+        return [
+            Hit(chunk_id=h.chunk_id, score=h.score, rank=r, chunk=h.chunk)
+            for r, h in enumerate(ordered, start=1)
+        ]
+
+    def search(self, query: str, k: int = 10) -> RetrievalResult:
+        start = time.perf_counter()
+        return _result(query, self.rank(query, k), start)
+
+
 # ---- 對外 search() ----
 
 _default: BM25Retriever | None = None

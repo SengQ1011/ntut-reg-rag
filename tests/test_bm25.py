@@ -400,3 +400,57 @@ def test_hybrid_unigram_weight_one_matches_standard_bm25(chunks):
     assert s25 == pytest.approx(s1 * 0.25)
     with pytest.raises(ValueError):
         BM25Retriever(chunks, unigram_weight=-0.1)
+
+
+# ---- 同文折疊 FoldRetriever ----
+
+
+def _dup_chunks(chunks):
+    base_art = chunks[0]
+    c_u = base_art.model_copy(
+        update={"chunk_id": "fake-dup#art1", "doc_id": "fake-dup", "chapter": "大學部"}
+    )
+    c_e = base_art.model_copy(
+        update={"chunk_id": "fake-dup#art2", "doc_id": "fake-dup", "chapter": "進修部"}
+    )
+    c_g = base_art.model_copy(
+        update={"chunk_id": "fake-dup#art3", "doc_id": "fake-dup", "chapter": "研究所"}
+    )
+    other = chunks[1].model_copy(
+        update={
+            "chunk_id": "fake-dup#art4",
+            "doc_id": "fake-dup",
+            "chapter": "通則",
+            "text": "學生不及格科目得依規定重修。",
+        }
+    )
+    return [c_u, c_e, c_g, other]
+
+
+def test_fold_picks_highest_scoring_representative_and_demotes_others(chunks):
+    pool = _dup_chunks(chunks)
+    base = BM25Retriever(pool, doc_text=bm25.chapter_and_text)
+    folded = bm25.FoldRetriever(base, pool_k=10)
+    hits = folded.search("進修部 不及格", k=4).hits
+    assert [h.chunk_id for h in hits[:2]] == ["fake-dup#art2", "fake-dup#art4"]
+    assert {h.chunk_id for h in hits[2:]} == {"fake-dup#art1", "fake-dup#art3"}
+    assert [h.rank for h in hits] == [1, 2, 3, 4]
+    assert hits[0].chunk.text == pool[1].text
+    assert hits[2].score >= hits[3].score
+
+
+def test_fold_without_duplicates_matches_base_exactly(chunks):
+    base = BM25Retriever(chunks, doc_text=bm25.chapter_and_text)
+    base_hits = base.search("學生", k=5).hits
+    hits = bm25.FoldRetriever(base).search("學生", k=5).hits
+    assert [(h.chunk_id, h.rank, h.score) for h in hits] == [
+        (h.chunk_id, h.rank, h.score) for h in base_hits
+    ]
+
+
+def test_fold_rejects_invalid_params(chunks):
+    base = BM25Retriever(chunks)
+    with pytest.raises(ValueError, match="pool_k"):
+        bm25.FoldRetriever(base, pool_k=0)
+    with pytest.raises(ValueError, match="k 必須"):
+        bm25.FoldRetriever(base).search("學生", k=0)

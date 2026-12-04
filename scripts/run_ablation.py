@@ -14,7 +14,6 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 from regrag.evaluation.run_eval import (
-    METRICS,
     Qrels,
     check_inputs,
     evaluate,
@@ -34,7 +33,8 @@ from regrag.retrieval.runfile import run_queries, write_run
 from regrag.schemas import Chunk, DevQuery
 
 BASELINE = ABLATION_NAMES[0]
-RUN_K = 10
+RUN_K = 50
+ABLATION_METRICS = ("recall@5", "recall@10", "recall@20", "recall@50", "mrr@10", "ndcg@10")
 BM25F_CV_GRID = (0.5, 1.0, 2.0)
 PerQuery = Mapping[str, Mapping[str, float]]
 
@@ -59,11 +59,14 @@ def compare(base: PerQuery, new: PerQuery, metric: str = "recall@5") -> tuple[li
 
 
 def report(results: Mapping[str, PerQuery]) -> str:
-    """各設定的平均指標，以及相對 BASELINE 的 Recall@5 進步與退步題號。"""
-    lines = ["config".ljust(16) + " ".join(m.rjust(9) for m in METRICS)]
+    """各設定的平均指標、zero@5，以及相對 BASELINE 的 Recall@5 進步與退步題號。"""
+    cols = [*ABLATION_METRICS, "zero@5"]
+    lines = ["config".ljust(16) + " ".join(c.rjust(9) for c in cols)]
     for name, per_query in results.items():
-        means = mean_scores(dict(per_query))
-        lines.append(name.ljust(16) + " ".join(f"{means[m]:9.4f}" for m in METRICS))
+        means = mean_scores(per_query, metrics=ABLATION_METRICS)
+        zero5 = sum(1 for s in per_query.values() if s["recall@5"] == 0.0)
+        vals = [f"{means[m]:9.4f}" for m in ABLATION_METRICS] + [f"{zero5:9d}"]
+        lines.append(name.ljust(16) + " ".join(vals))
     for name, per_query in results.items():
         if name == BASELINE:
             continue
@@ -106,11 +109,11 @@ def bm25f_two_fold_cv(
             for q in queries
             if q.answerable
         }
-        cand_scores[(wt, we)] = evaluate(run, qrels)
+        cand_scores[(wt, we)] = evaluate(run, qrels, metrics=ABLATION_METRICS)
 
     def _subset_key(pq: PerQuery, qids: Sequence[str]) -> tuple[float, float]:
         sub = {qid: pq[qid] for qid in qids}
-        means = mean_scores(sub)
+        means = mean_scores(sub, metrics=ABLATION_METRICS)
         return (means["recall@5"], means["ndcg@10"])
 
     all_qids = sorted(qrels)
@@ -170,7 +173,7 @@ def main(argv: list[str] | None = None) -> None:
         path = write_run(lines, args.out_dir / f"{name}.trec")
         print(f"{name}: {len(lines)} 行 → {path}")
         if qrels is not None:
-            results[name] = evaluate(load_run(path), qrels)
+            results[name] = evaluate(load_run(path), qrels, metrics=ABLATION_METRICS)
     if qrels is not None and args.bm25f_cv:
         cv_pq, full_pq, (b_odd, b_even, b_all) = bm25f_two_fold_cv(
             chunks, queries, qrels, args.expansions

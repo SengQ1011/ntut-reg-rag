@@ -70,9 +70,11 @@ def test_compare_lists_improved_and_regressed():
 
 
 def test_report_with_qrels(tmp_path, capsys):
+    assert run_ablation.RUN_K == 50
     run_ablation.main(_args(tmp_path, "--qrels", str(FIX / "dev.qrels")))
     out = capsys.readouterr().out
-    assert "recall@5" in out
+    for col in ("recall@5", "recall@10", "recall@20", "recall@50", "mrr@10", "ndcg@10", "zero@5"):
+        assert col in out
     assert "bm25-exp-title" in out
     assert "進步" in out and "退步" in out
 

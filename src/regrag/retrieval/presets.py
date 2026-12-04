@@ -28,6 +28,7 @@ from regrag.retrieval.bm25 import (
     BM25FRetriever,
     BM25Retriever,
     DocText,
+    FoldRetriever,
     InvertedIndex,
     ParagraphMaxPRetriever,
     PRFRetriever,
@@ -62,6 +63,7 @@ _EXTRA_VARIANTS = (
     "bm25f-exp-rrf",
     "bm25-prf",
     "bm25-unigram",
+    "bm25-fold",
 )
 EXPANSION_VARIANTS = frozenset({"bm25-exp", "bm25-exp-title", "bm25f-exp", "bm25f-exp-rrf"})
 _BM25F_VARIANTS = frozenset({"bm25f", "bm25f-exp", "bm25f-exp-rrf"})
@@ -69,7 +71,14 @@ _NON_INDEXABLE = frozenset(_EXTRA_VARIANTS)
 # 消融實驗的設定；第一個是比較基準
 ABLATION_NAMES = ("bm25", *_VARIANTS, *_EXTRA_VARIANTS)
 
-Retriever = BM25Retriever | ParagraphMaxPRetriever | RRFRetriever | BM25FRetriever | PRFRetriever
+Retriever = (
+    BM25Retriever
+    | ParagraphMaxPRetriever
+    | RRFRetriever
+    | BM25FRetriever
+    | PRFRetriever
+    | FoldRetriever
+)
 
 
 def _validate_bm25f_fields(
@@ -111,7 +120,13 @@ def make_preset(
         doc_text = make_doc_text(title=title, expansions=queries)
         sig = f"{base.signature}+{name}"
         return Preset(name, base.tokenizer, base.query_expander, doc_text, sig)
-    if name in ("bm25-maxp", "bm25-rrf", "bm25-prf", "bm25-unigram"):
+    if name in (
+        "bm25-maxp",
+        "bm25-rrf",
+        "bm25-prf",
+        "bm25-unigram",
+        "bm25-fold",
+    ):
         base = make_preset("bm25", userdict)
         return Preset(
             name, base.tokenizer, base.query_expander, base.doc_text, f"{base.signature}+{name}"
@@ -213,6 +228,11 @@ def build(
             doc_text=p.doc_text,
             unigram_weight=0.25,
         )
+    if name == "bm25-fold":
+        base_ret = BM25Retriever(
+            chunks, p.tokenizer, k1, b, query_expander=p.query_expander, doc_text=p.doc_text
+        )
+        return FoldRetriever(base_ret)
     return BM25Retriever(
         chunks, p.tokenizer, k1, b, query_expander=p.query_expander, doc_text=p.doc_text
     )
