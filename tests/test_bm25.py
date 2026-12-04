@@ -340,3 +340,63 @@ def test_bm25f_with_exp_field_and_custom_b(chunks):
     s0 = r_b0.search("學生", k=2).hits[0].score
     s1 = r_b1.search("學生", k=2).hits[0].score
     assert s0 != pytest.approx(s1)
+
+
+# ---- PRF 與混合斷詞 ----
+
+
+def test_prf_expands_from_top_docs_and_keeps_original_query_terms(chunks):
+    base = BM25Retriever(chunks, doc_text=bm25.text_only)
+    prf = bm25.PRFRetriever(base, top_docs=1, fb_terms=4, alpha=0.75)
+    orig_terms = set(base.query_tokens("加退選"))
+    expanded = prf.expand_terms("加退選")
+    assert orig_terms <= set(expanded)
+    # 回饋詞只應來自命中的 top-1
+    art1_only = set(base.tokenizer(chunks[0].text)) - set(base.tokenizer(chunks[1].text))
+    assert not (set(expanded) & art1_only)
+    hits = prf.search("加退選", k=2).hits
+    assert hits[0].chunk_id == "fake-xuanke#art3"
+
+
+def test_prf_alpha_one_matches_base_ranking(chunks):
+    base = BM25Retriever(chunks, doc_text=bm25.chapter_and_text)
+    prf = bm25.PRFRetriever(base, top_docs=2, fb_terms=4, alpha=1.0)
+    for query in ("學分", "加退選", "不及格"):
+        assert [h.chunk_id for h in prf.search(query, k=5).hits] == [
+            h.chunk_id for h in base.search(query, k=5).hits
+        ]
+
+
+def test_weighted_query_terms_and_score_weighted_zero(chunks):
+    w = bm25.weighted_query_terms(["學", "學", "學分", "toeic", "550"], unigram_weight=0.25)
+    assert w == {"學": 0.5, "學分": 1.0, "toeic": 1.0, "550": 1.0}
+    idx = build_index([bigram_tokenize(c.text) for c in chunks])
+    assert bm25.score_weighted(idx, {"學分": 0.0}) == {}
+
+
+def test_prf_rejects_invalid_params(chunks):
+    base = BM25Retriever(chunks)
+    with pytest.raises(ValueError):
+        bm25.PRFRetriever(base, top_docs=0)
+    with pytest.raises(ValueError):
+        bm25.PRFRetriever(base, fb_terms=0)
+    with pytest.raises(ValueError):
+        bm25.PRFRetriever(base, alpha=1.5)
+
+
+def test_hybrid_unigram_weight_one_matches_standard_bm25(chunks):
+    plain = BM25Retriever(chunks, doc_text=bm25.chapter_and_text)
+    weighted_one = BM25Retriever(chunks, doc_text=bm25.chapter_and_text, unigram_weight=1.0)
+    weighted_quarter = BM25Retriever(chunks, doc_text=bm25.chapter_and_text, unigram_weight=0.25)
+    for query in ("學分", "加退選", "不及格"):
+        p_hits = plain.search(query, k=5).hits
+        w1_hits = weighted_one.search(query, k=5).hits
+        assert [h.chunk_id for h in w1_hits] == [h.chunk_id for h in p_hits]
+        for wh, ph in zip(w1_hits, p_hits, strict=True):
+            assert wh.score == pytest.approx(ph.score)
+    # unigram_weight=0.25 應降低單字查詢得分
+    s1 = plain.search("學", k=2).hits[0].score
+    s25 = weighted_quarter.search("學", k=2).hits[0].score
+    assert s25 == pytest.approx(s1 * 0.25)
+    with pytest.raises(ValueError):
+        BM25Retriever(chunks, unigram_weight=-0.1)

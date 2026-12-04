@@ -30,6 +30,7 @@ from regrag.retrieval.bm25 import (
     DocText,
     InvertedIndex,
     ParagraphMaxPRetriever,
+    PRFRetriever,
     QueryExpander,
     RRFRetriever,
     Tokenizer,
@@ -53,14 +54,22 @@ _VARIANTS = {
     "bm25-title": (True, False),
     "bm25-exp-title": (True, True),
 }
-_EXTRA_VARIANTS = ("bm25-maxp", "bm25-rrf", "bm25f", "bm25f-exp", "bm25f-exp-rrf")
+_EXTRA_VARIANTS = (
+    "bm25-maxp",
+    "bm25-rrf",
+    "bm25f",
+    "bm25f-exp",
+    "bm25f-exp-rrf",
+    "bm25-prf",
+    "bm25-unigram",
+)
 EXPANSION_VARIANTS = frozenset({"bm25-exp", "bm25-exp-title", "bm25f-exp", "bm25f-exp-rrf"})
 _BM25F_VARIANTS = frozenset({"bm25f", "bm25f-exp", "bm25f-exp-rrf"})
 _NON_INDEXABLE = frozenset(_EXTRA_VARIANTS)
 # 消融實驗的設定；第一個是比較基準
 ABLATION_NAMES = ("bm25", *_VARIANTS, *_EXTRA_VARIANTS)
 
-Retriever = BM25Retriever | ParagraphMaxPRetriever | RRFRetriever | BM25FRetriever
+Retriever = BM25Retriever | ParagraphMaxPRetriever | RRFRetriever | BM25FRetriever | PRFRetriever
 
 
 def _validate_bm25f_fields(
@@ -102,7 +111,7 @@ def make_preset(
         doc_text = make_doc_text(title=title, expansions=queries)
         sig = f"{base.signature}+{name}"
         return Preset(name, base.tokenizer, base.query_expander, doc_text, sig)
-    if name in ("bm25-maxp", "bm25-rrf"):
+    if name in ("bm25-maxp", "bm25-rrf", "bm25-prf", "bm25-unigram"):
         base = make_preset("bm25", userdict)
         return Preset(
             name, base.tokenizer, base.query_expander, base.doc_text, f"{base.signature}+{name}"
@@ -189,6 +198,21 @@ def build(
             chunks, p.tokenizer, k1, b, query_expander=p.query_expander, doc_text=p.doc_text
         )
         return RRFRetriever([art, para])
+    if name == "bm25-prf":
+        base_ret = BM25Retriever(
+            chunks, p.tokenizer, k1, b, query_expander=p.query_expander, doc_text=p.doc_text
+        )
+        return PRFRetriever(base_ret)
+    if name == "bm25-unigram":
+        return BM25Retriever(
+            chunks,
+            p.tokenizer,
+            k1,
+            b,
+            query_expander=p.query_expander,
+            doc_text=p.doc_text,
+            unigram_weight=0.25,
+        )
     return BM25Retriever(
         chunks, p.tokenizer, k1, b, query_expander=p.query_expander, doc_text=p.doc_text
     )

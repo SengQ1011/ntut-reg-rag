@@ -225,6 +225,8 @@ def test_ablation_names_are_separate_from_default_presets():
         "bm25f",
         "bm25f-exp",
         "bm25f-exp-rrf",
+        "bm25-prf",
+        "bm25-unigram",
     )
 
 
@@ -329,11 +331,26 @@ def test_bm25f_exp_rrf_ranks_expansion_and_article_matches(chunks):
 
 
 def test_save_index_and_load_or_build_reject_non_indexable_variants(chunks, tmp_path):
-    for name in ("bm25-maxp", "bm25-rrf", "bm25f", "bm25f-exp", "bm25f-exp-rrf"):
+    for name in (
+        "bm25-maxp",
+        "bm25-rrf",
+        "bm25f",
+        "bm25f-exp",
+        "bm25f-exp-rrf",
+        "bm25-prf",
+        "bm25-unigram",
+    ):
         with pytest.raises(ValueError, match="不支援索引存檔"):
             presets.save_index(name, chunks, tmp_path)
         with pytest.raises(ValueError, match="不支援索引存檔"):
             presets.load_or_build(name, chunks, tmp_path)
+
+
+@pytest.mark.parametrize("name", ["bm25-prf", "bm25-unigram"])
+def test_prf_and_unigram_variants_rank_expected_chunks(chunks, name):
+    ret = presets.build(name, chunks)
+    assert ret.search("加退選", k=2).hits[0].chunk_id == "fake-xuanke#art3"
+    assert ret.search("不及格", k=2).hits[0].chunk_id == "fake-xueze#art1"
 
 
 def test_expansion_variant_requires_expansions_file(chunks, tmp_path):

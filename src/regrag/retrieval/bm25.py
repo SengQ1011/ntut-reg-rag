@@ -176,6 +176,43 @@ def score(
     return scores
 
 
+def score_weighted(
+    index: InvertedIndex,
+    term_weights: Mapping[str, float],
+    k1: float = K1,
+    b: float = B,
+) -> dict[int, float]:
+    """依查詢詞權重計分（消融變體用）；權重為 0 的詞直接略過。"""
+    scores: dict[int, float] = {}
+    avgdl = index.avgdl
+    n_docs = index.n_docs
+    doc_lens = index.doc_lens
+    for term, qw in term_weights.items():
+        if qw == 0.0:
+            continue
+        posting = index.postings.get(term)
+        if not posting:
+            continue
+        w = qw * idf(n_docs, len(posting))
+        for doc_id, tf in posting:
+            norm = k1 * (1 - b + b * doc_lens[doc_id] / avgdl)
+            scores[doc_id] = scores.get(doc_id, 0.0) + w * tf * (k1 + 1) / (tf + norm)
+    return scores
+
+
+def weighted_query_terms(
+    tokens: Sequence[str], *, unigram_weight: float = 0.25
+) -> dict[str, float]:
+    """將單字漢字詞的權重設為 unigram_weight，其餘詞維持 1.0（重複詞累加）。"""
+    if unigram_weight < 0:
+        raise ValueError("unigram_weight 必須 >= 0")
+    weights: dict[str, float] = {}
+    for term in tokens:
+        w = unigram_weight if (len(term) == 1 and has_cjk(term)) else 1.0
+        weights[term] = weights.get(term, 0.0) + w
+    return weights
+
+
 def top_k(scores: dict[int, float], k: int) -> list[tuple[int, float]]:
     """分數高到低取前 k 筆；同分時 doc 編號小的在前，結果可重現。"""
     return sorted(scores.items(), key=lambda item: (-item[1], item[0]))[:k]
@@ -189,6 +226,13 @@ def _check_unique_ids(chunks: Sequence[Chunk]) -> list[Chunk]:
     if len(set(ids)) != len(ids):
         raise ValueError("chunk_id 重複，索引無法對應回唯一條文")
     return list(chunks)
+
+
+def _to_hits(chunks: Sequence[Chunk], scores: dict[int, float], k: int) -> list[Hit]:
+    return [
+        Hit(chunk_id=chunks[i].chunk_id, score=s, rank=r, chunk=chunks[i])
+        for r, (i, s) in enumerate(top_k(scores, k), start=1)
+    ]
 
 
 def _tokenize_query(
@@ -213,18 +257,24 @@ class BM25Retriever:
         query_expander: QueryExpander | None = None,
         index: InvertedIndex | None = None,
         doc_text: DocText = text_only,
+        *,
+        unigram_weight: float = 1.0,
     ) -> None:
         """query_expander：查詢斷詞前先改寫（例如口語詞擴展），只作用在查詢端。
         doc_text：每條 chunk 拿哪些文字建索引，預設只用條文內容。
         index：已用同一個 tokenizer 對同一份 chunks 建好的索引（從檔案載入時用），
         沒給就現場建。
+        unigram_weight：查詢端單字漢字權重（預設 1.0，與標準 BM25 等價）。
         """
+        if unigram_weight < 0:
+            raise ValueError("unigram_weight 必須 >= 0")
         self.chunks = _check_unique_ids(chunks)
         self.tokenizer = tokenizer
         self.k1 = k1
         self.b = b
         self.query_expander = query_expander
         self.doc_text = doc_text
+        self.unigram_weight = unigram_weight
         if index is None:
             index = build_index([tokenizer(doc_text(c)) for c in self.chunks])
         elif index.n_docs != len(self.chunks):
@@ -234,15 +284,17 @@ class BM25Retriever:
     def query_tokens(self, query: str) -> list[str]:
         return _tokenize_query(query, self.tokenizer, self.query_expander)
 
+    def score_tokens(self, tokens: list[str]) -> dict[int, float]:
+        if self.unigram_weight == 1.0:
+            return score(self.index, tokens, self.k1, self.b)
+        term_weights = weighted_query_terms(tokens, unigram_weight=self.unigram_weight)
+        return score_weighted(self.index, term_weights, self.k1, self.b)
+
     def rank(self, query: str, k: int = 10) -> list[Hit]:
         """只回傳至少命中一個查詢詞的條文，所以可能少於 k 筆（③ 判斷拒答會用到）。"""
         if k < 1:
             raise ValueError("k 必須 >= 1")
-        scores = score(self.index, self.query_tokens(query), self.k1, self.b)
-        return [
-            Hit(chunk_id=self.chunks[i].chunk_id, score=s, rank=r, chunk=self.chunks[i])
-            for r, (i, s) in enumerate(top_k(scores, k), start=1)
-        ]
+        return _to_hits(self.chunks, self.score_tokens(self.query_tokens(query)), k)
 
     def search(self, query: str, k: int = 10) -> RetrievalResult:
         start = time.perf_counter()
@@ -307,10 +359,7 @@ class ParagraphMaxPRetriever:
             parent_scores[parent_id] = (
                 max(s, parent_scores[parent_id]) if parent_id in parent_scores else s
             )
-        return [
-            Hit(chunk_id=self.chunks[i].chunk_id, score=s, rank=r, chunk=self.chunks[i])
-            for r, (i, s) in enumerate(top_k(parent_scores, k), start=1)
-        ]
+        return _to_hits(self.chunks, parent_scores, k)
 
     def search(self, query: str, k: int = 10) -> RetrievalResult:
         start = time.perf_counter()
@@ -479,10 +528,77 @@ class BM25FRetriever:
                 scores[doc_id] = scores.get(doc_id, 0.0) + w * tf_t * (self.k1 + 1) / (
                     tf_t + self.k1
                 )
-        return [
-            Hit(chunk_id=self.chunks[i].chunk_id, score=s, rank=r, chunk=self.chunks[i])
-            for r, (i, s) in enumerate(top_k(scores, k), start=1)
-        ]
+        return _to_hits(self.chunks, scores, k)
+
+    def search(self, query: str, k: int = 10) -> RetrievalResult:
+        start = time.perf_counter()
+        return _result(query, self.rank(query, k), start)
+
+
+# ---- 偽相關回饋 PRF（消融變體）----
+
+
+class PRFRetriever:
+    """偽相關回饋（Pseudo-Relevance Feedback，RM3 風格）。
+
+    第一輪取前 top_docs 筆文件，依 tf · idf · 第一輪文件分數挑出前 fb_terms 個詞
+    （不排除原查詢詞，強化共現詞）；原查詢詞與回饋詞各自除以最大值正規化後，
+    以 alpha（原查詢）與 1 - alpha（回饋詞）加權合併重檢。
+
+    注意：第二輪可能回傳只命中回饋詞、未命中原查詢詞的條文。
+    """
+
+    def __init__(
+        self,
+        base: BM25Retriever,
+        *,
+        top_docs: int = 3,
+        fb_terms: int = 8,
+        alpha: float = 0.75,
+    ) -> None:
+        if top_docs < 1:
+            raise ValueError("top_docs 必須 >= 1")
+        if fb_terms < 1:
+            raise ValueError("fb_terms 必須 >= 1")
+        if not 0.0 <= alpha <= 1.0:
+            raise ValueError("alpha 必須介於 0 與 1 之間")
+        self.base = base
+        self.top_docs = top_docs
+        self.fb_terms = fb_terms
+        self.alpha = alpha
+
+    def expand_terms(self, query: str) -> dict[str, float]:
+        """回傳合併原查詢詞與 top_docs 回饋詞後的詞權重字典，不改變原查詢詞。"""
+        tokens = self.base.query_tokens(query)
+        q_counts = Counter(tokens)
+        if not q_counts:
+            return {}
+        max_q = max(q_counts.values())
+        mixed = {term: self.alpha * (cnt / max_q) for term, cnt in q_counts.items()}
+
+        first_scores = self.base.score_tokens(tokens)
+        n_docs = self.base.index.n_docs
+        fb: Counter[str] = Counter()
+        for doc_id, doc_score in top_k(first_scores, self.top_docs):
+            doc_tokens = self.base.tokenizer(self.base.doc_text(self.base.chunks[doc_id]))
+            for term, tf in Counter(doc_tokens).items():
+                posting = self.base.index.postings.get(term)
+                if posting:
+                    fb[term] += tf * idf(n_docs, len(posting)) * doc_score
+        if fb and self.alpha < 1.0:
+            top_fb = fb.most_common(self.fb_terms)
+            max_fb = top_fb[0][1]
+            for term, weight in top_fb:
+                mixed[term] = mixed.get(term, 0.0) + (1.0 - self.alpha) * (weight / max_fb)
+        return mixed
+
+    def rank(self, query: str, k: int = 10) -> list[Hit]:
+        if k < 1:
+            raise ValueError("k 必須 >= 1")
+        scores = score_weighted(
+            self.base.index, self.expand_terms(query), self.base.k1, self.base.b
+        )
+        return _to_hits(self.base.chunks, scores, k)
 
     def search(self, query: str, k: int = 10) -> RetrievalResult:
         start = time.perf_counter()
