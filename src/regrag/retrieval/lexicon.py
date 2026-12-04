@@ -32,6 +32,32 @@ def _is_term(word: str) -> bool:
 
 DEFAULT_PATH = Path(__file__).with_name("userdict.txt")
 
+# 查詢時拿掉的問句用語。學生問句裡的「什麼」「可以」「需要」在條文中也常出現，
+# 但和問題主旨無關，會把不相關的條文拉上來。長的放前面，避免「可不可以」先被「可以」切掉。
+# 不放「了」「你」「他」「它」這類單字，以免拆壞「了解」「其他」等詞。
+QUESTION_WORDS: tuple[str, ...] = (
+    "什麼時候",
+    "可不可以",
+    "能不能",
+    "會不會",
+    "是不是",
+    "怎麼辦",
+    "什麼",
+    "怎麼",
+    "哪裡",
+    "如果",
+    "請問",
+    "是否",
+    "可以",
+    "需要",
+    "還能",
+    "我們",
+    "嗎",
+    "呢",
+    "吧",
+    "我",
+)
+
 
 @dataclass(frozen=True)
 class Lexicon:
@@ -88,6 +114,29 @@ def make_tokenizer(lexicon: Lexicon, base: Tokenizer = bigram_tokenize) -> Token
         return base(text) + find_terms(text, lexicon)
 
     return tokenize
+
+
+def strip_question_words(query: str, words: tuple[str, ...] = QUESTION_WORDS) -> str:
+    """把問句用語換成空白（不是直接刪掉，避免前後兩個字被接成一個不存在的兩字詞）。"""
+    for w in sorted(words, key=len, reverse=True):
+        query = query.replace(w, " ")
+    return query
+
+
+def make_query_rewriter(lexicon: Lexicon) -> Callable[[str], str]:
+    """正式版的查詢改寫：口語擴展 ＋ 拿掉問句用語。只用在查詢端。
+
+    擴展用原始問句比對（「被當了」裡的口語詞不能先被拿掉），擴展出來的校規用詞接在
+    拿掉問句用語之後的問句後面。
+    """
+    expand = make_expander(lexicon)
+
+    def rewrite(query: str) -> str:
+        expanded = expand(query)
+        extra = expanded[len(query) :]  # make_expander 只會在原句後面接詞
+        return strip_question_words(query) + extra
+
+    return rewrite
 
 
 def make_expander(lexicon: Lexicon) -> Callable[[str], str]:
