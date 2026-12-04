@@ -2,7 +2,10 @@ import { useEffect, useRef, useState } from 'react'
 import { Search, X } from 'lucide-react'
 import { Dialog } from 'radix-ui'
 
+import { cn } from '@/lib/utils'
+
 import { filterRegulations, type Regulation } from './regulations'
+import { useSheetDrag } from './useSheetDrag'
 
 interface RegulationsDrawerProps {
   regulations: Regulation[]
@@ -12,8 +15,9 @@ interface RegulationsDrawerProps {
   onClose: () => void
 }
 
-/** 收錄的法規：桌機是右側抽屜，手機是底部面板（同一份內容，CSS 換位置）。 */
+/** 收錄的法規：桌機是右側抽屜，手機是底部面板（同一份內容，CSS 換位置；手機可以拉高）。 */
 export function RegulationsDrawer({ opener, onClose, ...content }: RegulationsDrawerProps) {
+  const sheet = useSheetDrag(onClose)
   // 關閉時 opener 已經是 null，另外留著好把焦點還回去
   const openerRef = useRef<HTMLElement | null>(null)
   useEffect(() => {
@@ -25,14 +29,17 @@ export function RegulationsDrawer({ opener, onClose, ...content }: RegulationsDr
       <Dialog.Portal>
         <Dialog.Overlay className="scrim" />
         <Dialog.Content
+          ref={sheet.panelRef}
+          style={sheet.style}
           aria-describedby={undefined}
           onCloseAutoFocus={(event) => {
             event.preventDefault()
             openerRef.current?.focus()
+            sheet.reset()
           }}
-          className="side-drawer"
+          className={cn('side-drawer', sheet.stage, sheet.dragging && 'dragging')}
         >
-          <DrawerContent {...content} />
+          <DrawerContent {...content} sheet={sheet} />
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>
@@ -42,36 +49,41 @@ export function RegulationsDrawer({ opener, onClose, ...content }: RegulationsDr
 function DrawerContent({
   regulations,
   fetchedDate,
-}: Pick<RegulationsDrawerProps, 'regulations' | 'fetchedDate'>) {
+  sheet,
+}: Pick<RegulationsDrawerProps, 'regulations' | 'fetchedDate'> & {
+  sheet: ReturnType<typeof useSheetDrag>
+}) {
   const [search, setSearch] = useState('')
   const keyword = search.trim()
   const shown = filterRegulations(regulations, search)
   return (
     <>
-      <div className="flex shrink-0 flex-col gap-3 border-b border-(--border-section) px-6 pt-5 pb-3.5 mobile:px-[18px] mobile:pt-4">
-        <span
-          aria-hidden="true"
-          className="-mt-1.5 mb-0.5 hidden h-1 w-9 self-center rounded-full bg-(--bg-muted-strong) mobile:block"
-        />
-        <div className="flex items-center gap-2">
-          <div className="flex grow items-baseline gap-2.5">
-            <Dialog.Title className="font-serif text-xl font-bold tracking-[0.04em]">
-              收錄的法規
-            </Dialog.Title>
-            <span aria-live="polite" className="text-sm font-medium text-(--fg-muted)">
-              {keyword ? `符合 ${shown.length} 部` : `${regulations.length} 部`}
-            </span>
+      <div className="flex shrink-0 flex-col gap-3 border-b border-(--border-section) px-6 pt-5 pb-3.5 mobile:px-[18px] mobile:pt-0">
+        <div
+          {...sheet.zoneProps}
+          className="flex flex-col gap-3 mobile:touch-none mobile:gap-0 mobile:select-none"
+        >
+          <SheetHandle expanded={sheet.stage === 'full'} onClick={sheet.toggle} />
+          <div className="flex items-center gap-2">
+            <div className="flex grow items-baseline gap-2.5">
+              <Dialog.Title className="font-serif text-xl font-bold tracking-[0.04em]">
+                收錄的法規
+              </Dialog.Title>
+              <span aria-live="polite" className="text-sm font-medium text-(--fg-muted)">
+                {keyword ? `符合 ${shown.length} 部` : `${regulations.length} 部`}
+              </span>
+            </div>
+            <Dialog.Close
+              aria-label="關閉收錄的法規"
+              className="focusable flex size-11 shrink-0 items-center justify-center rounded-[10px] text-(--fg-muted) hover:bg-(--bg-hover) hover:text-(--fg-default)"
+            >
+              <X size={20} aria-hidden="true" />
+            </Dialog.Close>
           </div>
-          <Dialog.Close
-            aria-label="關閉收錄的法規"
-            className="focusable flex size-11 shrink-0 items-center justify-center rounded-[10px] text-(--fg-muted) hover:bg-(--bg-hover) hover:text-(--fg-default)"
-          >
-            <X size={20} aria-hidden="true" />
-          </Dialog.Close>
+          {fetchedDate && (
+            <p className="text-[13px] text-(--fg-muted)">法規抓取日期：{fetchedDate}</p>
+          )}
         </div>
-        {fetchedDate && (
-          <p className="text-[13px] text-(--fg-muted)">法規抓取日期：{fetchedDate}</p>
-        )}
         <div className="drawer-search flex min-h-11 items-center gap-2 rounded-[10px] border border-(--border-control) bg-(--bg-surface) px-3">
           <Search size={18} aria-hidden="true" className="shrink-0 text-(--fg-muted)" />
           <input
@@ -84,7 +96,7 @@ function DrawerContent({
           />
         </div>
       </div>
-      <div className="min-h-0 flex-auto overflow-y-auto overscroll-contain px-6 pb-6 mobile:px-[18px]">
+      <div className="sheet-list min-h-0 flex-auto overflow-y-auto overscroll-contain px-6 pb-6 mobile:px-[18px]">
         {shown.length === 0 && (
           <p className="mt-5 text-[15px] leading-[1.8] text-(--fg-body)">
             找不到名稱含「{keyword}」的法規。
@@ -99,6 +111,25 @@ function DrawerContent({
         </ul>
       </div>
     </>
+  )
+}
+
+/** 只有手機看得到。可以拖，也可以點（鍵盤、報讀軟體用點的）。 */
+function SheetHandle({ expanded, onClick }: { expanded: boolean; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      data-sheet-handle
+      aria-label="展開清單"
+      aria-expanded={expanded}
+      onClick={onClick}
+      className="group hidden h-11 w-full shrink-0 items-center justify-center outline-none mobile:-mb-2 mobile:flex"
+    >
+      <span
+        aria-hidden="true"
+        className="h-1 w-9 rounded-full bg-(--bg-muted-strong) outline-offset-4 outline-(--focus-ring) group-focus-visible:outline-2"
+      />
+    </button>
   )
 }
 

@@ -1,8 +1,10 @@
-import { useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
+import { useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
 import { ArrowUp } from 'lucide-react'
 
 import { ASK_LIMITS } from '@/api/types'
 import { cn } from '@/lib/utils'
+
+import { useAutoHeight } from './useAutoHeight'
 
 const MAX_HEIGHT_PX = 200
 
@@ -22,13 +24,7 @@ export function AskForm({ onAsk, placeholder, showK = false, className }: AskFor
   const trimmed = query.trim()
   const canSubmit = trimmed.length > 0 && query.length <= ASK_LIMITS.maxQueryChars
 
-  // 高度跟著內容長，超過上限改成框內捲動
-  useLayoutEffect(() => {
-    const input = inputRef.current
-    if (!input) return
-    input.style.height = 'auto'
-    input.style.height = `${Math.min(input.scrollHeight, MAX_HEIGHT_PX)}px`
-  }, [query])
+  useAutoHeight(inputRef, MAX_HEIGHT_PX, query, placeholder)
 
   const submit = () => {
     if (!canSubmit) return
@@ -63,7 +59,7 @@ export function AskForm({ onAsk, placeholder, showK = false, className }: AskFor
         onChange={(event) => setQuery(event.target.value)}
         onKeyDown={onKeyDown}
         placeholder={placeholder}
-        className="max-h-[200px] min-w-0 flex-auto resize-none overflow-y-auto bg-transparent px-3 py-2.5 text-base leading-normal outline-none placeholder:text-(--fg-muted)"
+        className="max-h-[200px] min-w-0 flex-auto resize-none bg-transparent px-3 py-2.5 text-base leading-normal outline-none placeholder:text-(--fg-muted)"
       />
       {showK && (
         <label className="flex h-11 items-center gap-1 text-sm text-(--fg-muted)">

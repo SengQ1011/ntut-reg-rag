@@ -1,6 +1,6 @@
-import { render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { filterRegulations, type Regulation } from './regulations'
 import { RegulationsDrawer } from './RegulationsDrawer'
@@ -64,6 +64,54 @@ describe('RegulationsDrawer', () => {
     await user.type(screen.getByLabelText('搜尋法規名稱'), '學餐')
     expect(screen.getByText('符合 0 部')).toBeInTheDocument()
     expect(screen.getByText(/找不到名稱含「學餐」的法規/)).toBeInTheDocument()
+  })
+
+  describe('on a phone', () => {
+    const panel = () => screen.getByRole('dialog')
+    const handle = () => screen.getByRole('button', { name: '展開清單' })
+    const drag = (target: Element, distance: number) => {
+      fireEvent.pointerDown(target, { clientY: 400 })
+      fireEvent.pointerMove(target, { clientY: 400 + distance })
+      fireEvent.pointerUp(target, { clientY: 400 + distance })
+    }
+    beforeEach(() => {
+      window.matchMedia = () => ({ matches: true }) as unknown as MediaQueryList
+    })
+
+    it('toggles the height by tapping the handle', async () => {
+      const { user } = setup()
+      await user.click(handle())
+      expect(handle()).toHaveAttribute('aria-expanded', 'true')
+      expect(panel()).toHaveClass('full')
+      await user.click(handle())
+      expect(panel()).toHaveClass('half')
+    })
+
+    it('expands by dragging up and ignores the click that follows', () => {
+      setup()
+      drag(handle(), -120)
+      fireEvent.click(handle())
+      expect(panel()).toHaveClass('full')
+    })
+
+    it('shrinks, then closes by dragging down', () => {
+      const { onClose } = setup()
+      drag(handle(), -120)
+      drag(screen.getByText('收錄的法規'), 120)
+      expect(panel()).toHaveClass('half')
+      expect(onClose).not.toHaveBeenCalled()
+      drag(screen.getByText('收錄的法規'), 120)
+      expect(onClose).toHaveBeenCalledOnce()
+    })
+  })
+
+  it('does not drag on a desktop', () => {
+    const { onClose } = setup()
+    const title = screen.getByText('收錄的法規')
+    fireEvent.pointerDown(title, { clientY: 400 })
+    fireEvent.pointerMove(title, { clientY: 600 })
+    fireEvent.pointerUp(title, { clientY: 600 })
+    expect(onClose).not.toHaveBeenCalled()
   })
 
   it('closes with the close button', async () => {

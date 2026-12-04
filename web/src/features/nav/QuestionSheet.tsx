@@ -20,7 +20,7 @@ export function QuestionSheet({ open, onClose, questions, active, onJump }: Ques
         <Dialog.Content
           aria-describedby={undefined}
           onCloseAutoFocus={(event) => event.preventDefault()}
-          className="bottom-sheet flex max-h-[62dvh] flex-col gap-0.5 overflow-y-auto px-3 pt-2.5 pb-5"
+          className="bottom-sheet flex max-h-[62dvh] flex-col gap-0.5 overflow-y-auto overscroll-contain px-3 pt-2.5 pb-5"
         >
           <span
             aria-hidden="true"

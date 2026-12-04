@@ -301,6 +301,12 @@ html.theme-fade *:not(.theme-wheel):not(.theme-spoke) {
   animation: drawer-out 0.24s ease-in forwards;
 }
 @media (max-width: 760px) {
+  .side-drawer {
+    transition: height 0.28s cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+  .side-drawer.dragging {
+    transition: none;
+  }
   .side-drawer[data-state='open'] {
     animation-name: sheet-in;
   }
@@ -327,6 +333,7 @@ html.theme-fade *:not(.theme-wheel):not(.theme-spoke) {
   .question-rail,
   .question-rail.off:not(:hover):not(:focus-within),
   .rail-tip,
+  .side-drawer,
   .jump-pill,
   .jump-pill.front,
   .composer-flip .composer,

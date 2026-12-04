@@ -16,9 +16,12 @@ import { useThreadScroll } from '@/features/nav/useThreadScroll'
 import { FETCHED_DATE, REGULATIONS } from '@/features/regulations/regulations'
 import { RegulationsDrawer } from '@/features/regulations/RegulationsDrawer'
 import { ThreadTurn } from '@/features/thread/ThreadTurn'
+import { useIsMobile } from '@/lib/useIsMobile'
 import { cn } from '@/lib/utils'
 
 const PLACEHOLDER_EMPTY = '問校規，例如「學生申請雙主修需要符合哪些條件？」'
+/** 手機寬度放得下一行的版本 */
+const PLACEHOLDER_EMPTY_MOBILE = '問校規，例如「怎麼申請雙主修？」'
 const PLACEHOLDER_NEXT = '新問題請寫完整，我不會記得上一題'
 
 /** debug：顯示 k 值、檢索分數、模型與 request ID 等開發用資訊（見 lib/debug.ts） */
@@ -50,6 +53,8 @@ export default function App({ debug = false }: { debug?: boolean }) {
     clearing.restore()
     undo()
   }
+
+  const emptyPlaceholder = useIsMobile() ? PLACEHOLDER_EMPTY_MOBILE : PLACEHOLDER_EMPTY
 
   return (
     <div
@@ -102,7 +107,7 @@ export default function App({ debug = false }: { debug?: boolean }) {
           >
             <AskForm
               onAsk={onAsk}
-              placeholder={turns.length === 0 ? PLACEHOLDER_EMPTY : PLACEHOLDER_NEXT}
+              placeholder={turns.length === 0 ? emptyPlaceholder : PLACEHOLDER_NEXT}
               showK={debug}
             />
             {hasNav && <JumpPill {...nav} />}

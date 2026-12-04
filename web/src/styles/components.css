@@ -268,6 +268,7 @@
   background: var(--bg-surface);
   color: var(--fg-default);
   box-shadow: 0 -8px 28px var(--shadow-18);
+  scrollbar-width: none; /* 照樣能捲，只是不顯示捲軸 */
 }
 .side-drawer {
   position: fixed;
@@ -287,8 +288,18 @@
     width: auto;
     /* 固定高度，搜尋結果變少時面板不會跳 */
     height: 62dvh;
+    max-height: 92dvh;
     border-radius: 20px 20px 0 0;
     box-shadow: 0 -8px 28px var(--shadow-18);
+  }
+  .side-drawer.full {
+    height: 92dvh;
+  }
+  /* 不顯示捲軸，用底部淡出表示下面還有；底部留白和淡出一樣高，捲到底時最後一列不會被淡掉 */
+  .sheet-list {
+    padding-bottom: 48px;
+    scrollbar-width: none;
+    mask-image: linear-gradient(to top, transparent 0, #000 48px);
   }
 }
 .drawer-search:focus-within {
