@@ -9,6 +9,10 @@ BM25（Okapi）：
 score(D, Q) = Σ_{q ∈ Q} idf(q) · tf(q,D)·(k1+1) / (tf(q,D) + k1·(1 − b + b·|D|/avgdl))
 IDF 用 ln((N − df + 0.5)/(df + 0.5) + 1)：恆為正，不會像課本 Robertson IDF
 在 df > N/2 時變負數而需要另設下限。查詢詞重複出現時每次都算。
+
+另提供三種詞法檢索變體：ParagraphMaxPRetriever（依換行拆項取最高項分數）、
+RRFRetriever（以 Reciprocal Rank Fusion 融合多個檢索器排名）與
+BM25FRetriever（各欄位分開正規化後合併計分）。
 """
 
 import math
@@ -19,6 +23,7 @@ import unicodedata
 from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
+from typing import Protocol
 
 from regrag.ingest import load_chunks
 from regrag.schemas import Chunk, Hit, RetrievalResult
@@ -179,6 +184,21 @@ def top_k(scores: dict[int, float], k: int) -> list[tuple[int, float]]:
 # ---- 檢索器 ----
 
 
+def _check_unique_ids(chunks: Sequence[Chunk]) -> list[Chunk]:
+    ids = [c.chunk_id for c in chunks]
+    if len(set(ids)) != len(ids):
+        raise ValueError("chunk_id 重複，索引無法對應回唯一條文")
+    return list(chunks)
+
+
+def _tokenize_query(
+    query: str, tokenizer: Tokenizer, query_expander: QueryExpander | None
+) -> list[str]:
+    if query_expander is not None:
+        query = query_expander(query)
+    return tokenizer(query)
+
+
 class BM25Retriever:
     """用同一份 chunks 建索引並帶出 Hit.chunk，保證兩者版本一致。
     索引內容由 doc_text 決定（預設只用 chunk.text）。
@@ -199,10 +219,7 @@ class BM25Retriever:
         index：已用同一個 tokenizer 對同一份 chunks 建好的索引（從檔案載入時用），
         沒給就現場建。
         """
-        ids = [c.chunk_id for c in chunks]
-        if len(set(ids)) != len(ids):
-            raise ValueError("chunk_id 重複，索引無法對應回唯一條文")
-        self.chunks = list(chunks)
+        self.chunks = _check_unique_ids(chunks)
         self.tokenizer = tokenizer
         self.k1 = k1
         self.b = b
@@ -215,9 +232,7 @@ class BM25Retriever:
         self.index = index
 
     def query_tokens(self, query: str) -> list[str]:
-        if self.query_expander is not None:
-            query = self.query_expander(query)
-        return self.tokenizer(query)
+        return _tokenize_query(query, self.tokenizer, self.query_expander)
 
     def rank(self, query: str, k: int = 10) -> list[Hit]:
         """只回傳至少命中一個查詢詞的條文，所以可能少於 k 筆（③ 判斷拒答會用到）。"""
@@ -235,8 +250,243 @@ class BM25Retriever:
 
 
 def _result(query: str, hits: list[Hit], start: float) -> RetrievalResult:
+    # schemas.RetrievalResult.retriever 僅定義 bm25/dense/hybrid；詞法變體均屬 bm25 類
     latency_ms = (time.perf_counter() - start) * 1000
     return RetrievalResult(query=query, retriever="bm25", hits=hits, latency_ms=latency_ms)
+
+
+# ---- 項級 MaxP 與 RRF 融合（消融變體）----
+
+
+def split_paragraphs(text: str) -> list[str]:
+    """依換行切出條文內的各項；過濾空白行，全空時保留原文。"""
+    paras = [line.strip() for line in text.split("\n") if line.strip()]
+    return paras or [text]
+
+
+class ParagraphMaxPRetriever:
+    """項級 MaxP 檢索器：依換行拆項建子索引，查詢時對同一 chunk_id 取最高項分數。
+
+    不改動原 Chunk；回傳的 Hit.chunk_id 與 Hit.chunk 皆為原本的條文。
+    """
+
+    def __init__(
+        self,
+        chunks: Sequence[Chunk],
+        tokenizer: Tokenizer = bigram_tokenize,
+        k1: float = K1,
+        b: float = B,
+        query_expander: QueryExpander | None = None,
+        doc_text: DocText = chapter_and_text,
+    ) -> None:
+        self.chunks = _check_unique_ids(chunks)
+        self.tokenizer = tokenizer
+        self.k1 = k1
+        self.b = b
+        self.query_expander = query_expander
+        self.doc_text = doc_text
+        para_tokens: list[list[str]] = []
+        self._para_to_parent: list[int] = []
+        for parent_idx, chunk in enumerate(self.chunks):
+            for para in split_paragraphs(chunk.text):
+                sub = chunk.model_copy(update={"text": para})
+                para_tokens.append(tokenizer(doc_text(sub)))
+                self._para_to_parent.append(parent_idx)
+        self.index = build_index(para_tokens)
+
+    def query_tokens(self, query: str) -> list[str]:
+        return _tokenize_query(query, self.tokenizer, self.query_expander)
+
+    def rank(self, query: str, k: int = 10) -> list[Hit]:
+        if k < 1:
+            raise ValueError("k 必須 >= 1")
+        para_scores = score(self.index, self.query_tokens(query), self.k1, self.b)
+        parent_scores: dict[int, float] = {}
+        for para_id, s in para_scores.items():
+            parent_id = self._para_to_parent[para_id]
+            parent_scores[parent_id] = (
+                max(s, parent_scores[parent_id]) if parent_id in parent_scores else s
+            )
+        return [
+            Hit(chunk_id=self.chunks[i].chunk_id, score=s, rank=r, chunk=self.chunks[i])
+            for r, (i, s) in enumerate(top_k(parent_scores, k), start=1)
+        ]
+
+    def search(self, query: str, k: int = 10) -> RetrievalResult:
+        start = time.perf_counter()
+        return _result(query, self.rank(query, k), start)
+
+
+def rrf_fuse(rankings: Sequence[Sequence[Hit]], *, k_rrf: int = 60, k: int = 10) -> list[Hit]:
+    """Reciprocal Rank Fusion：合併多組排名，分數為 Σ 1 / (k_rrf + rank)。"""
+    if k < 1:
+        raise ValueError("k 必須 >= 1")
+    if k_rrf < 0:
+        raise ValueError("k_rrf 必須 >= 0")
+    scores: dict[str, float] = {}
+    chunks_by_id: dict[str, Chunk] = {}
+    for ranking in rankings:
+        for hit in ranking:
+            scores[hit.chunk_id] = scores.get(hit.chunk_id, 0.0) + 1.0 / (k_rrf + hit.rank)
+            chunks_by_id.setdefault(hit.chunk_id, hit.chunk)
+    ordered = sorted(scores.items(), key=lambda item: (-item[1], item[0]))[:k]
+    return [
+        Hit(chunk_id=cid, score=s, rank=r, chunk=chunks_by_id[cid])
+        for r, (cid, s) in enumerate(ordered, start=1)
+    ]
+
+
+class _Ranker(Protocol):
+    def rank(self, query: str, k: int = 10) -> list[Hit]: ...
+
+
+class RRFRetriever:
+    """以 RRF 融合多個子檢索器的排名（例如整條檢索 ＋ 項級 MaxP）。
+
+    pool_k：融合前向每個子檢索器取的候選筆數下限（實際取 max(pool_k, k)）。
+    """
+
+    def __init__(
+        self,
+        retrievers: Sequence[_Ranker],
+        *,
+        k_rrf: int = 60,
+        pool_k: int = 50,
+    ) -> None:
+        if not retrievers:
+            raise ValueError("retrievers 不可為空")
+        if k_rrf < 0:
+            raise ValueError("k_rrf 必須 >= 0")
+        if pool_k < 1:
+            raise ValueError("pool_k 必須 >= 1")
+        self.retrievers = list(retrievers)
+        self.k_rrf = k_rrf
+        self.pool_k = pool_k
+
+    def rank(self, query: str, k: int = 10) -> list[Hit]:
+        if k < 1:
+            raise ValueError("k 必須 >= 1")
+        fetch_k = max(self.pool_k, k)
+        rankings = [r.rank(query, fetch_k) for r in self.retrievers]
+        return rrf_fuse(rankings, k_rrf=self.k_rrf, k=k)
+
+    def search(self, query: str, k: int = 10) -> RetrievalResult:
+        start = time.perf_counter()
+        return _result(query, self.rank(query, k), start)
+
+
+# ---- 分欄計分 BM25F（消融變體）----
+
+FieldExtractor = Callable[[Chunk], str]
+
+
+def default_field_extractors(
+    expansions: Mapping[str, Sequence[str]] | None = None,
+) -> dict[str, FieldExtractor]:
+    """BM25F 欄位抽取器：預設 title、chapter、text 三欄，有問法時加入 exp 欄。"""
+    extractors: dict[str, FieldExtractor] = {
+        "title": lambda c: c.doc_title,
+        "chapter": lambda c: c.chapter or "",
+        "text": text_only,
+    }
+    if expansions is not None:
+        extractors["exp"] = lambda c: " ".join(expansions.get(c.chunk_id, ()))
+    return extractors
+
+
+class BM25FRetriever:
+    """Robertson BM25F 分欄計分檢索器。
+
+    各欄位獨立斷詞與長度正規化，加權相加為偽詞頻 tf_tilde 後再統一套用一次 k1 飽和度與 IDF，
+    避免同一個詞出現在多個欄位時分數線性膨脹。
+    weights 缺鍵時預設 1.0，b_map 缺鍵時預設使用 b（預設 B）；出現不在 fields 的鍵會丟 ValueError。
+    """
+
+    def __init__(
+        self,
+        chunks: Sequence[Chunk],
+        fields: Mapping[str, FieldExtractor],
+        tokenizer: Tokenizer = bigram_tokenize,
+        *,
+        weights: Mapping[str, float] | None = None,
+        b_map: Mapping[str, float] | None = None,
+        k1: float = K1,
+        b: float = B,
+        query_expander: QueryExpander | None = None,
+    ) -> None:
+        if not fields:
+            raise ValueError("fields 不可為空")
+        if weights:
+            unknown = sorted(set(weights) - set(fields))
+            if unknown:
+                raise ValueError(f"weights 含有未知欄位：{', '.join(unknown)}")
+        if b_map:
+            unknown = sorted(set(b_map) - set(fields))
+            if unknown:
+                raise ValueError(f"b_map 含有未知欄位：{', '.join(unknown)}")
+        self.chunks = _check_unique_ids(chunks)
+        self.field_names = tuple(fields)
+        self.tokenizer = tokenizer
+        self.k1 = k1
+        self.b = b
+        self.query_expander = query_expander
+        self.weights = {name: (weights.get(name, 1.0) if weights else 1.0) for name in fields}
+        self.b_map = {name: (b_map.get(name, b) if b_map else b) for name in fields}
+
+        self.field_indices: dict[str, InvertedIndex] = {}
+        doc_term_sets: list[set[str]] = [set() for _ in self.chunks]
+        for name, extract in fields.items():
+            docs_tokens = [tokenizer(extract(c)) for c in self.chunks]
+            self.field_indices[name] = build_index(docs_tokens)
+            for doc_id, tokens in enumerate(docs_tokens):
+                doc_term_sets[doc_id].update(tokens)
+
+        df_counts: Counter[str] = Counter()
+        for terms in doc_term_sets:
+            df_counts.update(terms)
+        self.df = dict(df_counts)
+
+    def query_tokens(self, query: str) -> list[str]:
+        return _tokenize_query(query, self.tokenizer, self.query_expander)
+
+    def rank(self, query: str, k: int = 10) -> list[Hit]:
+        if k < 1:
+            raise ValueError("k 必須 >= 1")
+        n_docs = len(self.chunks)
+        scores: dict[int, float] = {}
+        avgdls = {name: idx.avgdl for name, idx in self.field_indices.items()}
+        for term in self.query_tokens(query):
+            term_df = self.df.get(term)
+            if not term_df:
+                continue
+            tf_tilde: dict[int, float] = {}
+            for name in self.field_names:
+                weight = self.weights[name]
+                avgdl = avgdls[name]
+                if weight == 0.0 or avgdl == 0.0:
+                    continue
+                index = self.field_indices[name]
+                posting = index.postings.get(term)
+                if not posting:
+                    continue
+                bf = self.b_map[name]
+                doc_lens = index.doc_lens
+                for doc_id, tf in posting:
+                    norm = 1.0 - bf + bf * doc_lens[doc_id] / avgdl
+                    tf_tilde[doc_id] = tf_tilde.get(doc_id, 0.0) + weight * tf / norm
+            w = idf(n_docs, term_df)
+            for doc_id, tf_t in tf_tilde.items():
+                scores[doc_id] = scores.get(doc_id, 0.0) + w * tf_t * (self.k1 + 1) / (
+                    tf_t + self.k1
+                )
+        return [
+            Hit(chunk_id=self.chunks[i].chunk_id, score=s, rank=r, chunk=self.chunks[i])
+            for r, (i, s) in enumerate(top_k(scores, k), start=1)
+        ]
+
+    def search(self, query: str, k: int = 10) -> RetrievalResult:
+        start = time.perf_counter()
+        return _result(query, self.rank(query, k), start)
 
 
 # ---- 對外 search() ----

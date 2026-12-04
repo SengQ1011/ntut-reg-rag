@@ -15,6 +15,7 @@ from pathlib import Path
 
 from regrag.evaluation.run_eval import (
     METRICS,
+    Qrels,
     check_inputs,
     evaluate,
     load_qrels,
@@ -23,12 +24,18 @@ from regrag.evaluation.run_eval import (
     mean_scores,
 )
 from regrag.ingest import load_chunks, load_expansions
-from regrag.retrieval.presets import ABLATION_NAMES, DEFAULT_EXPANSIONS, build
+from regrag.retrieval.presets import (
+    ABLATION_NAMES,
+    DEFAULT_EXPANSIONS,
+    EXPANSION_VARIANTS,
+    build,
+)
 from regrag.retrieval.runfile import run_queries, write_run
-from regrag.schemas import Chunk
+from regrag.schemas import Chunk, DevQuery
 
 BASELINE = ABLATION_NAMES[0]
 RUN_K = 10
+BM25F_CV_GRID = (0.5, 1.0, 2.0)
 PerQuery = Mapping[str, Mapping[str, float]]
 
 
@@ -67,6 +74,68 @@ def report(results: Mapping[str, PerQuery]) -> str:
     return "\n".join(lines)
 
 
+def _qid_parity(qid: str) -> int:
+    """依 qid 尾端數字奇偶分 fold（例如 dev-001 → 1、dev-002 → 0）。"""
+    digits = "".join(ch for ch in qid if ch.isdigit())
+    if not digits:
+        raise ValueError(f"qid 缺少數字，無法分 fold：{qid}")
+    return int(digits) % 2
+
+
+def bm25f_two_fold_cv(
+    chunks: Sequence[Chunk],
+    queries: Sequence[DevQuery],
+    qrels: Qrels,
+    expansions: str | Path,
+    *,
+    grid: Sequence[float] = BM25F_CV_GRID,
+) -> tuple[
+    PerQuery, PerQuery, tuple[tuple[float, float], tuple[float, float], tuple[float, float]]
+]:
+    """對 bm25f-exp 的 (title, exp) 權重做奇偶 qid 2-fold 交叉驗證。
+
+    回傳 (2-fold 合併逐題分數, 全量最佳逐題分數, (奇數選, 偶數選, 全量選))。
+    """
+    candidates = [(wt, we) for wt in grid for we in grid]
+    cand_scores: dict[tuple[float, float], PerQuery] = {}
+    for wt, we in candidates:
+        weights = {"title": wt, "chapter": 1.0, "text": 1.0, "exp": we}
+        retriever = build("bm25f-exp", chunks, expansions=expansions, weights=weights)
+        run = {
+            q.qid: [h.chunk_id for h in retriever.search(q.query, RUN_K).hits]
+            for q in queries
+            if q.answerable
+        }
+        cand_scores[(wt, we)] = evaluate(run, qrels)
+
+    def _subset_key(pq: PerQuery, qids: Sequence[str]) -> tuple[float, float]:
+        sub = {qid: pq[qid] for qid in qids}
+        means = mean_scores(sub)
+        return (means["recall@5"], means["ndcg@10"])
+
+    all_qids = sorted(qrels)
+    odd_qids = [qid for qid in all_qids if _qid_parity(qid) == 1]
+    even_qids = [qid for qid in all_qids if _qid_parity(qid) == 0]
+    best_odd = (
+        max(candidates, key=lambda c: _subset_key(cand_scores[c], odd_qids))
+        if odd_qids
+        else candidates[0]
+    )
+    best_even = (
+        max(candidates, key=lambda c: _subset_key(cand_scores[c], even_qids))
+        if even_qids
+        else candidates[0]
+    )
+    best_all = max(candidates, key=lambda c: _subset_key(cand_scores[c], all_qids))
+
+    cv_per_query: dict[str, Mapping[str, float]] = {}
+    for qid in even_qids:
+        cv_per_query[qid] = cand_scores[best_odd][qid]
+    for qid in odd_qids:
+        cv_per_query[qid] = cand_scores[best_even][qid]
+    return cv_per_query, cand_scores[best_all], (best_odd, best_even, best_all)
+
+
 def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(description="產生消融實驗的 run 檔")
     ap.add_argument("--chunks", default="data/chunks.jsonl")
@@ -75,7 +144,12 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--out-dir", type=Path, default=Path("eval/runs/ablation"))
     ap.add_argument("--config", nargs="+", default=list(ABLATION_NAMES), choices=ABLATION_NAMES)
     ap.add_argument("--qrels", help="給了就算指標並和 bm25 比較（會一併跑 bm25）")
+    ap.add_argument(
+        "--bm25f-cv", action="store_true", help="搭配 --qrels 加跑 bm25f-exp 2-fold 權重選擇"
+    )
     args = ap.parse_args(argv)
+    if args.bm25f_cv and not args.qrels:
+        ap.error("--bm25f-cv 需要搭配 --qrels")
 
     chunks = load_chunks(args.chunks)
     queries = load_queries(args.queries)
@@ -86,7 +160,7 @@ def main(argv: list[str] | None = None) -> None:
             raise SystemExit("qrels 與 dev set／chunks 對不上：\n" + "\n".join(problems))
 
     names = list(dict.fromkeys([BASELINE, *args.config] if qrels is not None else args.config))
-    if any("-exp" in name for name in names):
+    if args.bm25f_cv or any(name in EXPANSION_VARIANTS for name in names):
         check_coverage(chunks, load_expansions(args.expansions))
 
     results: dict[str, PerQuery] = {}
@@ -97,6 +171,13 @@ def main(argv: list[str] | None = None) -> None:
         print(f"{name}: {len(lines)} 行 → {path}")
         if qrels is not None:
             results[name] = evaluate(load_run(path), qrels)
+    if qrels is not None and args.bm25f_cv:
+        cv_pq, full_pq, (b_odd, b_even, b_all) = bm25f_two_fold_cv(
+            chunks, queries, qrels, args.expansions
+        )
+        print(f"bm25f-cv picks: odd->{b_odd} even->{b_even} full->{b_all}")
+        results["bm25f-exp-cv"] = cv_pq
+        results["bm25f-exp-full"] = full_pq
     if results:
         print(report(results))
 

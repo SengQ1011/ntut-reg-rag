@@ -87,3 +87,13 @@ def test_report_rejects_mismatched_qrels(tmp_path):
     bad.write_text("dev-001 0 fake-none#art9 2\n", encoding="utf-8")
     with pytest.raises(SystemExit, match="對不上"):
         run_ablation.main(_args(tmp_path / "out", "--qrels", str(bad)))
+
+
+def test_bm25f_cv_flag_outputs_cv_and_full_rows(tmp_path, capsys):
+    run_ablation.main(
+        _args(tmp_path, "--config", "bm25f-exp", "--qrels", str(FIX / "dev.qrels"), "--bm25f-cv")
+    )
+    out = capsys.readouterr().out
+    assert "bm25f-cv picks:" in out
+    assert "bm25f-exp-cv" in out
+    assert "bm25f-exp-full" in out

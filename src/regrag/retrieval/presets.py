@@ -4,9 +4,9 @@
 - bm25：正式版。bigram ＋ 校務詞庫 ＋ 口語查詢擴展，索引含篇章名（chapter）。
   search() 預設用這個。
 - baseline：kickoff 規定的對照組。漢字單字切分、不加詞庫、只索引條文內容。
-- bm25-exp、bm25-title、bm25-exp-title：消融實驗變體。在 bm25 上加 doc2query 問法
-  （data/expansions.jsonl）、法規名稱（doc_title），或兩者都加。列在 ABLATION_NAMES，
-  不在 PRESET_NAMES 裡，build_index.py 與 run_retrieval.py 的預設不受影響。
+- bm25-exp、bm25-title、bm25-exp-title、bm25-maxp、bm25-rrf、bm25f、bm25f-exp、
+  bm25f-exp-rrf：消融實驗變體。列在 ABLATION_NAMES，不在 PRESET_NAMES 裡，
+  build_index.py 與 run_retrieval.py 的預設不受影響。
 
 索引存成 JSON（index/{preset}.json），附「指紋」：索引用的文字（條文＋篇章名）、詞庫內容、
 斷詞設定與斷詞版本（bm25.TOKENIZER_VERSION）、k1、b
@@ -16,7 +16,7 @@
 
 import hashlib
 import json
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -25,14 +25,18 @@ from regrag.retrieval import bm25 as _bm25
 from regrag.retrieval.bm25 import (
     K1,
     B,
+    BM25FRetriever,
     BM25Retriever,
     DocText,
     InvertedIndex,
+    ParagraphMaxPRetriever,
     QueryExpander,
+    RRFRetriever,
     Tokenizer,
     bigram_tokenize,
     chapter_and_text,
     char_tokenize,
+    default_field_extractors,
     make_doc_text,
     text_only,
 )
@@ -49,8 +53,25 @@ _VARIANTS = {
     "bm25-title": (True, False),
     "bm25-exp-title": (True, True),
 }
+_EXTRA_VARIANTS = ("bm25-maxp", "bm25-rrf", "bm25f", "bm25f-exp", "bm25f-exp-rrf")
+EXPANSION_VARIANTS = frozenset({"bm25-exp", "bm25-exp-title", "bm25f-exp", "bm25f-exp-rrf"})
+_BM25F_VARIANTS = frozenset({"bm25f", "bm25f-exp", "bm25f-exp-rrf"})
+_NON_INDEXABLE = frozenset(_EXTRA_VARIANTS)
 # 消融實驗的設定；第一個是比較基準
-ABLATION_NAMES = ("bm25", *_VARIANTS)
+ABLATION_NAMES = ("bm25", *_VARIANTS, *_EXTRA_VARIANTS)
+
+Retriever = BM25Retriever | ParagraphMaxPRetriever | RRFRetriever | BM25FRetriever
+
+
+def _validate_bm25f_fields(
+    name: str, weights: Mapping[str, float] | None, b_map: Mapping[str, float] | None
+) -> None:
+    valid = {"title", "chapter", "text"} | ({"exp"} if name in EXPANSION_VARIANTS else set())
+    for label, mapping in (("weights", weights), ("b_map", b_map)):
+        if mapping:
+            unknown = sorted(set(mapping) - valid)
+            if unknown:
+                raise ValueError(f"{name} 的 {label} 含有未知欄位：{', '.join(unknown)}")
 
 
 @dataclass(frozen=True)
@@ -67,14 +88,35 @@ def make_preset(
     name: str,
     userdict: str | Path = DEFAULT_PATH,
     expansions: str | Path = DEFAULT_EXPANSIONS,
+    *,
+    weights: Mapping[str, float] | None = None,
+    b_map: Mapping[str, float] | None = None,
 ) -> Preset:
-    """expansions 只有含問法的變體會讀；檔案不存在時丟 FileNotFoundError。"""
+    """expansions 只有含問法的變體會讀；檔案不存在時丟 FileNotFoundError。
+    weights 與 b_map 僅 bm25f 系列變體使用；含未知欄位鍵名時丟 ValueError。
+    """
     if name in _VARIANTS:
         title, use_expansions = _VARIANTS[name]
         base = make_preset("bm25", userdict)
         queries = load_expansions(expansions) if use_expansions else None
         doc_text = make_doc_text(title=title, expansions=queries)
         sig = f"{base.signature}+{name}"
+        return Preset(name, base.tokenizer, base.query_expander, doc_text, sig)
+    if name in ("bm25-maxp", "bm25-rrf"):
+        base = make_preset("bm25", userdict)
+        return Preset(
+            name, base.tokenizer, base.query_expander, base.doc_text, f"{base.signature}+{name}"
+        )
+    if name in _BM25F_VARIANTS:
+        _validate_bm25f_fields(name, weights, b_map)
+        base = make_preset("bm25", userdict)
+        queries = load_expansions(expansions) if name in EXPANSION_VARIANTS else None
+        doc_text = make_doc_text(title=True, expansions=queries)
+        w_sig = (
+            json.dumps(dict(sorted(weights.items())), ensure_ascii=False) if weights else "default"
+        )
+        b_sig = json.dumps(dict(sorted(b_map.items())), ensure_ascii=False) if b_map else "default"
+        sig = f"{base.signature}+{name}:w={w_sig}:b={b_sig}"
         return Preset(name, base.tokenizer, base.query_expander, doc_text, sig)
     if name == "baseline":
         return Preset("baseline", char_tokenize, None, text_only, "char")
@@ -105,8 +147,48 @@ def build(
     b: float = B,
     *,
     expansions: str | Path = DEFAULT_EXPANSIONS,
-) -> BM25Retriever:
-    p = make_preset(name, expansions=expansions)
+    weights: Mapping[str, float] | None = None,
+    b_map: Mapping[str, float] | None = None,
+) -> Retriever:
+    if name in _BM25F_VARIANTS:
+        _validate_bm25f_fields(name, weights, b_map)
+        base = make_preset("bm25")
+        queries = load_expansions(expansions) if name in EXPANSION_VARIANTS else None
+        bm25f = BM25FRetriever(
+            chunks,
+            default_field_extractors(queries),
+            base.tokenizer,
+            weights=weights,
+            b_map=b_map,
+            k1=k1,
+            b=b,
+            query_expander=base.query_expander,
+        )
+        if name == "bm25f-exp-rrf":
+            # 項級那一路只看條文本身（chapter + text），避免每項重複帶入整條問法稀釋項次分辨力
+            para = ParagraphMaxPRetriever(
+                chunks,
+                base.tokenizer,
+                k1,
+                b,
+                query_expander=base.query_expander,
+                doc_text=chapter_and_text,
+            )
+            return RRFRetriever([bm25f, para])
+        return bm25f
+    p = make_preset(name, expansions=expansions, weights=weights, b_map=b_map)
+    if name == "bm25-maxp":
+        return ParagraphMaxPRetriever(
+            chunks, p.tokenizer, k1, b, query_expander=p.query_expander, doc_text=p.doc_text
+        )
+    if name == "bm25-rrf":
+        art = BM25Retriever(
+            chunks, p.tokenizer, k1, b, query_expander=p.query_expander, doc_text=p.doc_text
+        )
+        para = ParagraphMaxPRetriever(
+            chunks, p.tokenizer, k1, b, query_expander=p.query_expander, doc_text=p.doc_text
+        )
+        return RRFRetriever([art, para])
     return BM25Retriever(
         chunks, p.tokenizer, k1, b, query_expander=p.query_expander, doc_text=p.doc_text
     )
@@ -116,13 +198,20 @@ def index_path(index_dir: str | Path, name: str) -> Path:
     return Path(index_dir) / f"{name}.json"
 
 
+def _require_indexable(name: str) -> None:
+    if name in _NON_INDEXABLE:
+        raise ValueError(f"{name} 屬消融變體，不支援索引存檔")
+
+
 def save_index(
     name: str, chunks: Sequence[Chunk], index_dir: str | Path, k1: float = K1, b: float = B
 ) -> Path:
     """依 preset 名稱自己建索引再存檔。不收外部傳入的檢索器，
     避免把 A 設定建的索引存成 B 設定的檔名（指紋只看名稱，對不出來）。
     """
+    _require_indexable(name)
     retriever = build(name, chunks, k1, b)
+    assert isinstance(retriever, BM25Retriever)
     data = {
         "format": INDEX_FORMAT,
         "preset": name,
@@ -171,6 +260,7 @@ def load_or_build(
     k1: float = K1,
     b: float = B,
 ) -> BM25Retriever:
+    _require_indexable(name)
     p = make_preset(name)
     index = load_index(name, chunks, index_dir, k1, b) if index_dir is not None else None
     return BM25Retriever(

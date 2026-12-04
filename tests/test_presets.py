@@ -215,7 +215,17 @@ def test_doc_text_parts_do_not_form_bigrams_across_boundary(chunks):
 
 def test_ablation_names_are_separate_from_default_presets():
     assert presets.PRESET_NAMES == ("bm25", "baseline")
-    assert presets.ABLATION_NAMES == ("bm25", "bm25-exp", "bm25-title", "bm25-exp-title")
+    assert presets.ABLATION_NAMES == (
+        "bm25",
+        "bm25-exp",
+        "bm25-title",
+        "bm25-exp-title",
+        "bm25-maxp",
+        "bm25-rrf",
+        "bm25f",
+        "bm25f-exp",
+        "bm25f-exp-rrf",
+    )
 
 
 @pytest.mark.parametrize(
@@ -274,7 +284,56 @@ def test_doc_title_change_changes_fingerprint(chunks):
 
 
 def test_variants_have_distinct_fingerprints(chunks):
-    assert len({_fp(name, chunks) for name in presets.ABLATION_NAMES}) == 4
+    assert len({_fp(name, chunks) for name in presets.ABLATION_NAMES}) == len(
+        presets.ABLATION_NAMES
+    )
+
+
+def test_bm25f_fingerprint_changes_with_weights_and_expansions(chunks, tmp_path):
+    p_default = presets.make_preset("bm25f-exp", expansions=EXPANSIONS)
+    p_weighted = presets.make_preset(
+        "bm25f-exp", expansions=EXPANSIONS, weights={"title": 2.0, "exp": 0.5}
+    )
+    assert presets.fingerprint(p_default, chunks, bm25.K1, bm25.B) != presets.fingerprint(
+        p_weighted, chunks, bm25.K1, bm25.B
+    )
+    changed = tmp_path / "expansions.jsonl"
+    changed.write_text(
+        EXPANSIONS.read_text(encoding="utf-8").replace("想換課要去哪裡弄", "換課"), encoding="utf-8"
+    )
+    p_changed = presets.make_preset("bm25f-exp", expansions=changed)
+    assert presets.fingerprint(p_default, chunks, bm25.K1, bm25.B) != presets.fingerprint(
+        p_changed, chunks, bm25.K1, bm25.B
+    )
+
+
+def test_bm25f_build_respects_b_and_rejects_unknown_keys(chunks):
+    ret = presets.build("bm25f", chunks, b=0.2)
+    assert isinstance(ret, bm25.BM25FRetriever)
+    assert ret.b_map == {"title": 0.2, "chapter": 0.2, "text": 0.2}
+    with pytest.raises(ValueError, match="exp"):
+        presets.make_preset("bm25f", weights={"exp": 0.5})
+    with pytest.raises(ValueError, match="titel"):
+        presets.build("bm25f-exp", chunks, expansions=EXPANSIONS, weights={"titel": 2.0})
+
+
+def test_bm25f_exp_rrf_ranks_expansion_and_article_matches(chunks):
+    ret = presets.build("bm25f-exp-rrf", chunks, expansions=EXPANSIONS)
+    assert isinstance(ret, bm25.RRFRetriever)
+    assert ret.search("好多科沒過", k=2).hits[0].chunk_id == "fake-xueze#art1"
+    assert ret.search("加退選", k=2).hits[0].chunk_id == "fake-xuanke#art3"
+    # 第二路（項級 MaxP）不重複帶入問法，只看條文與篇章
+    para_leg = ret.retrievers[1]
+    assert isinstance(para_leg, bm25.ParagraphMaxPRetriever)
+    assert para_leg.doc_text is bm25.chapter_and_text
+
+
+def test_save_index_and_load_or_build_reject_non_indexable_variants(chunks, tmp_path):
+    for name in ("bm25-maxp", "bm25-rrf", "bm25f", "bm25f-exp", "bm25f-exp-rrf"):
+        with pytest.raises(ValueError, match="不支援索引存檔"):
+            presets.save_index(name, chunks, tmp_path)
+        with pytest.raises(ValueError, match="不支援索引存檔"):
+            presets.load_or_build(name, chunks, tmp_path)
 
 
 def test_expansion_variant_requires_expansions_file(chunks, tmp_path):
