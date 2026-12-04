@@ -17,8 +17,10 @@ from pathlib import Path
 import pytest
 
 from regrag.evaluation.run_eval import (
+    check_inputs,
     evaluate,
     load_qrels,
+    load_queries,
     load_run,
     main,
     mean_scores,
@@ -26,11 +28,24 @@ from regrag.evaluation.run_eval import (
     recall_at_k,
     reciprocal_rank,
 )
+from regrag.ingest import load_chunks
 
 FIX = Path(__file__).parent / "fixtures" / "eval"
 QRELS = FIX / "small.qrels"
 RUN = FIX / "small.trec"
 _A1 = "fake-q1 Q0 fake-a#art1"  # run 檔一行的前三欄
+DEV = FIX / "small_dev.jsonl"
+CHUNKS = FIX / "small_chunks.jsonl"
+CLI_INPUTS = [
+    "--run",
+    str(RUN),
+    "--qrels",
+    str(QRELS),
+    "--queries",
+    str(DEV),
+    "--chunks",
+    str(CHUNKS),
+]
 
 
 def test_load_qrels_drops_zero_grade():
@@ -128,10 +143,56 @@ def test_load_qrels_rejects_malformed(tmp_path, content):
 
 
 def test_cli_prints_means_and_missing_queries(capsys):
-    assert main(["--run", str(RUN), "--qrels", str(QRELS), "--per-query"]) == 0
+    assert main([*CLI_INPUTS, "--per-query"]) == 0
     out = capsys.readouterr().out
     assert "run 缺少 1 題，以 0 分計：fake-q3" in out
     assert "recall@5  0.3333" in out
     assert "mrr       0.2222" in out
     assert "ndcg@10   0.3254" in out
     assert "fake-q1 recall@5=1.0000 mrr=0.5000 ndcg@10=0.6199" in out
+
+
+def _chunk_ids() -> set[str]:
+    return {c.chunk_id for c in load_chunks(CHUNKS)}
+
+
+def test_check_inputs_passes_on_consistent_fixtures():
+    assert check_inputs(load_qrels(QRELS), load_queries(DEV), _chunk_ids()) == []
+
+
+def test_check_inputs_reports_every_kind_of_mismatch():
+    qrels = {
+        "fake-q1": {"fake-a#art1": 2, "fake-a#art12之1": 1},  # chunk_id 打錯
+        "fake-q8": {"fake-a#art1": 2},  # 不在 dev set
+        "fake-q9": {"fake-a#art2": 1},  # 無解題不該有 qrels
+    }  # fake-q2、fake-q3 可回答卻沒標
+    problems = check_inputs(qrels, load_queries(DEV), _chunk_ids())
+    assert problems == [
+        "qrels 的 fake-q8 不在 dev set 裡",
+        "qrels 的 fake-q9 是無解題（answerable=false），不該有 qrels",
+        "可回答題 fake-q2 沒有 qrels",
+        "可回答題 fake-q3 沒有 qrels",
+        "qrels 的 fake-q1 標了不存在的 chunk：fake-a#art12之1",
+    ]
+
+
+def test_check_inputs_skips_what_is_not_given():
+    assert check_inputs({"fake-q8": {"fake-x#art1": 1}}) == []
+
+
+def test_cli_refuses_to_score_mismatched_qrels(tmp_path, capsys):
+    bad = tmp_path / "bad.qrels"
+    bad.write_text("fake-q1 0 fake-a#art01 2\n", encoding="utf-8")
+    argv = ["--run", str(RUN), "--qrels", str(bad), "--queries", str(DEV), "--chunks", str(CHUNKS)]
+    assert main(argv) == 1
+    out = capsys.readouterr().out
+    assert "未計算指標" in out
+    assert "fake-a#art01" in out
+    assert "recall@5" not in out
+
+
+def test_cli_says_when_check_files_are_missing(tmp_path, capsys):
+    missing = str(tmp_path / "nope.jsonl")
+    argv = ["--run", str(RUN), "--qrels", str(QRELS), "--queries", missing, "--chunks", missing]
+    assert main(argv) == 0
+    assert f"未檢查：找不到 {missing}" in capsys.readouterr().out
