@@ -1,13 +1,17 @@
 """POST /ask/stream：SSE 依序送 retrieval → answer；失敗送 error。"""
 
+import asyncio
 import json
+import threading
 from collections.abc import Callable
 from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
 
-from regrag.api.app import REQUEST_ID_HEADER
+from regrag.api import app as app_module
+from regrag.api.app import REQUEST_ID_HEADER, create_app
+from regrag.api.request_log import RequestLog
 from regrag.api.stream import CLIENT_CLOSED, Outcome, format_sse, stream_answer
 from regrag.llm.ollama import OllamaContextOverflowError, OllamaError
 from regrag.llm.parsing import LLMOutputError
@@ -119,10 +123,9 @@ def _steps(retrieval: RetrievalResult, answer: Answer):
     yield answer
 
 
-def test_closing_stream_early_logs_client_closed(retrieval: RetrievalResult) -> None:
-    """使用者送出新問題時前端會丟掉舊串流；這也要留一筆，才知道那次沒跑完。"""
-    outcomes: list[Outcome] = []
-    answer = Answer.model_validate(
+@pytest.fixture
+def answer(retrieval: RetrievalResult) -> Answer:
+    return Answer.model_validate(
         {
             "query": "q",
             "answer": "a",
@@ -133,6 +136,95 @@ def test_closing_stream_early_logs_client_closed(retrieval: RetrievalResult) -> 
             "latency_ms": 1.0,
         }
     )
+
+
+def test_answer_not_delivered_logs_client_closed(
+    retrieval: RetrievalResult, answer: Answer
+) -> None:
+    """生成中使用者離開：LLM 照樣跑完，但回答沒送到，不能記成 200。"""
+    outcomes: list[Outcome] = []
+    events = stream_answer(_steps(retrieval, answer), "rid", outcomes.append)
+
+    next(events)
+    assert next(events).startswith("event: answer\n")
+    events.close()  # 回答還沒送出去連線就斷了
+
+    assert [o.status for o in outcomes] == [CLIENT_CLOSED]
+    assert outcomes[0].answer == answer  # 留著，才知道生出了什麼卻沒送到
+
+
+def test_client_leaving_while_generating_logs_client_closed(
+    retrieval: RetrievalResult,
+    answer: Answer,
+    log_dir,
+    read_log,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """走過整個 app（含 middleware）：收到檢索結果就斷線，LLM 跑完後要馬上記 499，不能記 200。"""
+    client_left = threading.Event()
+    # 實際的 uvicorn 斷線後，串流還會被別處拿著，要等 GC 才回收；這裡也拿著，才不會靠回收碰巧關掉
+    held = []
+
+    def holding(*args, **kwargs):
+        events = stream_answer(*args, **kwargs)
+        held.append(events)
+        return events
+
+    monkeypatch.setattr(app_module, "stream_answer", holding)
+
+    def steps(query: str, k: int):
+        yield retrieval
+        client_left.wait(timeout=5)  # 模擬 LLM 還在跑的時候使用者離開
+        yield answer
+
+    app = create_app(steps_fn=steps, request_log=RequestLog(log_dir))
+    body = json.dumps({"query": "選課"}).encode()
+    scope = {
+        "type": "http",
+        "asgi": {"version": "3.0", "spec_version": "2.3"},  # 和 uvicorn 相同
+        "http_version": "1.1",
+        "method": "POST",
+        "scheme": "http",
+        "path": "/ask/stream",
+        "raw_path": b"/ask/stream",
+        "root_path": "",
+        "query_string": b"",
+        "headers": [(b"content-type", b"application/json")],
+        "client": ("127.0.0.1", 1),
+        "server": ("127.0.0.1", 80),
+    }
+
+    async def run() -> None:
+        sent_retrieval = asyncio.Event()
+        requested = False
+
+        async def receive() -> dict:
+            nonlocal requested
+            if not requested:
+                requested = True
+                return {"type": "http.request", "body": body, "more_body": False}
+            await sent_retrieval.wait()
+            client_left.set()
+            return {"type": "http.disconnect"}
+
+        async def send(message: dict) -> None:
+            if b"event: retrieval" in message.get("body", b""):
+                sent_retrieval.set()
+
+        await app(scope, receive, send)
+
+    asyncio.run(run())
+    assert held  # 確定走的是 /ask/stream
+    (record,) = read_log()
+    assert record["status"] == CLIENT_CLOSED
+    assert "answer" in record  # 生出了什麼卡沒送到，也留著
+
+
+def test_closing_stream_early_logs_client_closed(
+    retrieval: RetrievalResult, answer: Answer
+) -> None:
+    """使用者送出新問題時前端會丟掉舊串流；這也要留一筆，才知道那次沒跑完。"""
+    outcomes: list[Outcome] = []
     events = stream_answer(_steps(retrieval, answer), "rid", outcomes.append)
 
     first = next(events)
@@ -143,19 +235,8 @@ def test_closing_stream_early_logs_client_closed(retrieval: RetrievalResult) -> 
     assert outcomes[0].retrieval == retrieval
 
 
-def test_finished_stream_logs_once(retrieval: RetrievalResult) -> None:
+def test_finished_stream_logs_once(retrieval: RetrievalResult, answer: Answer) -> None:
     outcomes: list[Outcome] = []
-    answer = Answer.model_validate(
-        {
-            "query": "q",
-            "answer": "a",
-            "citations": [],
-            "refused": True,
-            "model": "fake-llm",
-            "retrieval": retrieval.model_dump(),
-            "latency_ms": 1.0,
-        }
-    )
     events = stream_answer(_steps(retrieval, answer), "rid", outcomes.append)
 
     assert len(list(events)) == 2

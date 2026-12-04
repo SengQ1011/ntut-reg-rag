@@ -15,6 +15,7 @@ from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.responses import StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
+from starlette.background import BackgroundTask
 
 from regrag import llm
 from regrag.api.errors import classify, error_info
@@ -155,9 +156,14 @@ def create_app(
             log_outcome("/ask/stream", req, request_id, started, outcome)
 
         events = stream_answer(run_steps(req.query, req.k), request_id, on_done)
-        # 同步 iterator 會被放到 thread pool 逐步取值，不會卡住 event loop
+        # 同步 iterator 在 thread pool 逐步取值，不會卡住 event loop。
+        # 使用者中途離開時 Starlette 只是不再取值，不會關 generator；
+        # 回應結束後由 background 關掉它，stream_answer 才會馬上記 499，不用等 GC
         return StreamingResponse(
-            events, media_type="text/event-stream", headers={"Cache-Control": "no-cache"}
+            events,
+            media_type="text/event-stream",
+            headers={"Cache-Control": "no-cache"},
+            background=BackgroundTask(events.close),
         )
 
     @app.post("/feedback", status_code=204)
