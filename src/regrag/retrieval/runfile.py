@@ -2,19 +2,14 @@
 
 TREC run 格式，一行一筆：qid Q0 chunk_id rank score tag
 指標（Recall@5、MRR、nDCG@10）由 ④ 的 run_eval 計算，這裡只負責產生 run 檔。
+題目用 ④ 的入口 `regrag.evaluation.load_queries` 讀。
 """
 
-import json
 from collections.abc import Iterable
 from pathlib import Path
 
 from regrag.retrieval.bm25 import BM25Retriever
 from regrag.schemas import DevQuery, RetrievalResult
-
-
-def load_queries(path: str | Path) -> list[DevQuery]:
-    lines = Path(path).read_text(encoding="utf-8").splitlines()
-    return [DevQuery.model_validate(json.loads(line)) for line in lines if line.strip()]
 
 
 def trec_lines(qid: str, result: RetrievalResult, tag: str) -> list[str]:

@@ -15,6 +15,7 @@ import hashlib
 import json
 from pathlib import Path
 
+from regrag.evaluation.queries import load_queries
 from regrag.evaluation.run_eval import (
     METRICS,
     Qrels,
@@ -22,7 +23,6 @@ from regrag.evaluation.run_eval import (
     check_inputs,
     evaluate,
     load_qrels,
-    load_queries,
     load_run,
     mean_scores,
 )
