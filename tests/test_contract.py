@@ -107,12 +107,18 @@ def _citation() -> Citation:
     )
 
 
-def _answer(refused: bool, citations: list[Citation]) -> Answer:
+def _answer(
+    refused: bool, citations: list[Citation], refusal_reason: str | None = "default"
+) -> Answer:
+    # refusal_reason 沒指定時給和 refused 一致的值，只測引用規則的案例不用管它
+    if refusal_reason == "default":
+        refusal_reason = "no_hits" if refused else None
     return Answer(
         query="q",
         answer="a",
         citations=citations,
         refused=refused,
+        refusal_reason=refusal_reason,
         model="fake",
         retrieval=_retrieval(),
         latency_ms=2.0,
@@ -132,3 +138,24 @@ def test_refused_answer_must_have_no_citations():
 def test_non_refused_answer_must_cite():
     with pytest.raises(ValidationError):
         _answer(refused=False, citations=[])
+
+
+@pytest.mark.parametrize("reason", ["no_hits", "llm_refused"])
+def test_refused_answer_carries_reason(reason: str):
+    assert _answer(refused=True, citations=[], refusal_reason=reason).refusal_reason == reason
+
+
+def test_refused_answer_without_reason_rejected():
+    with pytest.raises(ValidationError):
+        _answer(refused=True, citations=[], refusal_reason=None)
+
+
+def test_non_refused_answer_must_not_have_reason():
+    with pytest.raises(ValidationError):
+        _answer(refused=False, citations=[_citation()], refusal_reason="llm_refused")
+
+
+def test_unknown_refusal_reason_rejected():
+    # 系統沒有分數門檻，不接受 below_threshold
+    with pytest.raises(ValidationError):
+        _answer(refused=True, citations=[], refusal_reason="below_threshold")
