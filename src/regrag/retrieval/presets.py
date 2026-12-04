@@ -4,10 +4,14 @@
 - bm25：正式版。bigram ＋ 校務詞庫 ＋ 口語查詢擴展，索引含篇章名（chapter）。
   search() 預設用這個。
 - baseline：kickoff 規定的對照組。漢字單字切分、不加詞庫、只索引條文內容。
+- bm25-exp、bm25-title、bm25-exp-title：消融實驗變體。在 bm25 上加 doc2query 問法
+  （data/expansions.jsonl）、法規名稱（doc_title），或兩者都加。列在 ABLATION_NAMES，
+  不在 PRESET_NAMES 裡，build_index.py 與 run_retrieval.py 的預設不受影響。
 
 索引存成 JSON（index/{preset}.json），附「指紋」：索引用的文字（條文＋篇章名）、詞庫內容、
 斷詞設定與斷詞版本（bm25.TOKENIZER_VERSION）、k1、b
 任何一項變了，指紋就不同，load_or_build() 會改為現場重建，不會讀到過期的索引。
+變體加入的法規名稱與問法也是索引用的文字，一樣算進指紋。
 """
 
 import hashlib
@@ -16,6 +20,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
+from regrag.ingest import load_expansions
 from regrag.retrieval import bm25 as _bm25
 from regrag.retrieval.bm25 import (
     K1,
@@ -28,12 +33,24 @@ from regrag.retrieval.bm25 import (
     bigram_tokenize,
     chapter_and_text,
     char_tokenize,
+    make_doc_text,
     text_only,
 )
 from regrag.retrieval.lexicon import DEFAULT_PATH, load_lexicon, make_expander, make_tokenizer
 from regrag.schemas import Chunk
 
 INDEX_FORMAT = 1
+DEFAULT_EXPANSIONS = "data/expansions.jsonl"
+
+PRESET_NAMES = ("bm25", "baseline")
+# 變體名稱 → (索引加 doc_title, 索引加問法)
+_VARIANTS = {
+    "bm25-exp": (False, True),
+    "bm25-title": (True, False),
+    "bm25-exp-title": (True, True),
+}
+# 消融實驗的設定；第一個是比較基準
+ABLATION_NAMES = ("bm25", *_VARIANTS)
 
 
 @dataclass(frozen=True)
@@ -46,7 +63,19 @@ class Preset:
     signature: str
 
 
-def make_preset(name: str, userdict: str | Path = DEFAULT_PATH) -> Preset:
+def make_preset(
+    name: str,
+    userdict: str | Path = DEFAULT_PATH,
+    expansions: str | Path = DEFAULT_EXPANSIONS,
+) -> Preset:
+    """expansions 只有含問法的變體會讀；檔案不存在時丟 FileNotFoundError。"""
+    if name in _VARIANTS:
+        title, use_expansions = _VARIANTS[name]
+        base = make_preset("bm25", userdict)
+        queries = load_expansions(expansions) if use_expansions else None
+        doc_text = make_doc_text(title=title, expansions=queries)
+        sig = f"{base.signature}+{name}"
+        return Preset(name, base.tokenizer, base.query_expander, doc_text, sig)
     if name == "baseline":
         return Preset("baseline", char_tokenize, None, text_only, "char")
     if name == "bm25":
@@ -55,10 +84,8 @@ def make_preset(name: str, userdict: str | Path = DEFAULT_PATH) -> Preset:
         sig = "bigram+userdict+chapter:" + hashlib.sha256(path.read_bytes()).hexdigest()
         tokenizer = make_tokenizer(lexicon, bigram_tokenize)
         return Preset("bm25", tokenizer, make_expander(lexicon), chapter_and_text, sig)
-    raise ValueError(f"未知的 preset：{name}（可用：{', '.join(PRESET_NAMES)}）")
-
-
-PRESET_NAMES = ("bm25", "baseline")
+    names = dict.fromkeys((*PRESET_NAMES, *ABLATION_NAMES))
+    raise ValueError(f"未知的 preset：{name}（可用：{', '.join(names)}）")
 
 
 def fingerprint(preset: Preset, chunks: Sequence[Chunk], k1: float, b: float) -> str:
@@ -71,8 +98,15 @@ def fingerprint(preset: Preset, chunks: Sequence[Chunk], k1: float, b: float) ->
     return h.hexdigest()
 
 
-def build(name: str, chunks: Sequence[Chunk], k1: float = K1, b: float = B) -> BM25Retriever:
-    p = make_preset(name)
+def build(
+    name: str,
+    chunks: Sequence[Chunk],
+    k1: float = K1,
+    b: float = B,
+    *,
+    expansions: str | Path = DEFAULT_EXPANSIONS,
+) -> BM25Retriever:
+    p = make_preset(name, expansions=expansions)
     return BM25Retriever(
         chunks, p.tokenizer, k1, b, query_expander=p.query_expander, doc_text=p.doc_text
     )

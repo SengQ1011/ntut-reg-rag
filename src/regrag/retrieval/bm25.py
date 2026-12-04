@@ -17,7 +17,7 @@ import re
 import time
 import unicodedata
 from collections import Counter
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 
 from regrag.ingest import load_chunks
@@ -46,6 +46,23 @@ def chapter_and_text(chunk: Chunk) -> str:
     內容一字不差；加上篇章名，查詢提到學制時才分得出來。沒有篇章就只有條文。
     """
     return f"{chunk.chapter} {chunk.text}" if chunk.chapter else chunk.text
+
+
+def make_doc_text(
+    *, title: bool = False, expansions: Mapping[str, Sequence[str]] | None = None
+) -> DocText:
+    """以 chapter_and_text 為底，選擇性加入法規名稱與 doc2query 問法（消融實驗用）。
+    各部分用空白隔開，斷詞不會產生跨部分的兩字詞。expansions 沒有的條文不加問法。
+    """
+
+    def doc_text(chunk: Chunk) -> str:
+        parts = [chunk.doc_title] if title else []
+        parts.append(chapter_and_text(chunk))
+        if expansions is not None:
+            parts.extend(expansions.get(chunk.chunk_id, ()))
+        return " ".join(parts)
+
+    return doc_text
 
 
 # ---- 斷詞 ----
@@ -164,7 +181,7 @@ def top_k(scores: dict[int, float], k: int) -> list[tuple[int, float]]:
 
 class BM25Retriever:
     """用同一份 chunks 建索引並帶出 Hit.chunk，保證兩者版本一致。
-    索引內容由 doc_text 決定（預設只用 chunk.text）；doc_title 一律不進索引。
+    索引內容由 doc_text 決定（預設只用 chunk.text）。
     """
 
     def __init__(

@@ -1,0 +1,89 @@
+"""scripts/run_ablation.py。只用 tests/fixtures 的假資料，輸出寫到 tmp_path。"""
+
+import importlib.util
+from pathlib import Path
+
+import pytest
+
+from regrag.evaluation.run_eval import load_queries, load_run
+from regrag.retrieval import presets
+
+ROOT = Path(__file__).resolve().parents[1]
+FIX = Path(__file__).parent / "fixtures"
+
+_spec = importlib.util.spec_from_file_location("run_ablation", ROOT / "scripts" / "run_ablation.py")
+assert _spec is not None and _spec.loader is not None
+run_ablation = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(run_ablation)
+
+
+def _args(tmp_path: Path, *extra: str) -> list[str]:
+    return [
+        "--chunks", str(FIX / "chunks.jsonl"),
+        "--queries", str(FIX / "dev.jsonl"),
+        "--expansions", str(FIX / "expansions.jsonl"),
+        "--out-dir", str(tmp_path),
+        *extra,
+    ]  # fmt: skip
+
+
+def test_uses_evaluation_load_queries():
+    assert run_ablation.load_queries is load_queries
+
+
+def test_main_writes_runs_that_evaluation_can_read(tmp_path):
+    """② 寫出的 run 檔 ④ 讀得回來，而且內容是同一組排名。"""
+    run_ablation.main(_args(tmp_path))
+    for name in presets.ABLATION_NAMES:
+        run = load_run(tmp_path / f"{name}.trec")
+        assert "dev-001" in run
+        assert "dev-002" not in run  # 無解題不輸出
+    chunks = run_ablation.load_chunks(FIX / "chunks.jsonl")
+    retriever = presets.build("bm25-exp", chunks, expansions=FIX / "expansions.jsonl")
+    expected = [h.chunk_id for h in retriever.search("被當一半會怎樣？", k=10).hits]
+    assert load_run(tmp_path / "bm25-exp.trec")["dev-001"] == expected
+
+
+def test_main_can_pick_configs(tmp_path):
+    run_ablation.main(_args(tmp_path, "--config", "bm25-title"))
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["bm25-title.trec"]
+
+
+def test_check_coverage_rejects_missing_and_unknown_ids():
+    chunks = run_ablation.load_chunks(FIX / "chunks.jsonl")
+    ids = [c.chunk_id for c in chunks]
+    run_ablation.check_coverage(chunks, {i: ["問"] for i in ids})
+    with pytest.raises(ValueError, match="缺少問法 1 條"):
+        run_ablation.check_coverage(chunks, {ids[0]: ["問"]})
+    with pytest.raises(ValueError, match="不在 chunks 的問法 1 條"):
+        run_ablation.check_coverage(chunks, {i: ["問"] for i in [*ids, "fake-none#art9"]})
+
+
+def test_compare_lists_improved_and_regressed():
+    base = {
+        "dev-001": {"recall@5": 0.5},
+        "dev-002": {"recall@5": 1.0},
+        "dev-003": {"recall@5": 0.0},
+    }
+    new = {"dev-001": {"recall@5": 1.0}, "dev-002": {"recall@5": 0.5}, "dev-003": {"recall@5": 0.0}}
+    assert run_ablation.compare(base, new) == (["dev-001"], ["dev-002"])
+
+
+def test_report_with_qrels(tmp_path, capsys):
+    run_ablation.main(_args(tmp_path, "--qrels", str(FIX / "dev.qrels")))
+    out = capsys.readouterr().out
+    assert "recall@5" in out
+    assert "bm25-exp-title" in out
+    assert "進步" in out and "退步" in out
+
+
+def test_report_always_runs_baseline_for_comparison(tmp_path, capsys):
+    run_ablation.main(_args(tmp_path, "--config", "bm25-title", "--qrels", str(FIX / "dev.qrels")))
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["bm25-title.trec", "bm25.trec"]
+
+
+def test_report_rejects_mismatched_qrels(tmp_path):
+    bad = tmp_path / "bad.qrels"
+    bad.write_text("dev-001 0 fake-none#art9 2\n", encoding="utf-8")
+    with pytest.raises(SystemExit, match="對不上"):
+        run_ablation.main(_args(tmp_path / "out", "--qrels", str(bad)))
