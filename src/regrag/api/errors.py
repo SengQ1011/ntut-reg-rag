@@ -30,7 +30,8 @@ def classify(exc: Exception) -> ApiError:
         # 生成有隨機性，重送常常就好
         return ApiError(502, "模型回答格式有誤，請再試一次", True, logging.WARNING)
     if isinstance(exc, OllamaError):
-        return ApiError(503, "模型服務暫時無法使用，請稍後再試", False, logging.ERROR)
+        # 服務沒開或逾時，恢復後重送就好
+        return ApiError(503, "模型服務暫時無法使用，請稍後再試", True, logging.ERROR)
     return ApiError(500, "系統發生錯誤，請稍後再試", False, logging.ERROR)
 
 

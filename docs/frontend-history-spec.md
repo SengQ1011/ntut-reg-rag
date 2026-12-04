@@ -218,7 +218,7 @@ interface Turn {
 ### 6.5 錯誤（`M-Error`）
 
 - 卡片外框 `--border-danger`；上方紅色區塊（`role="alert"`，`--bg-danger-soft`）：錯誤圖示＋「回答沒有產生成功」＋ `error.detail`。
-- 右側「重試」外框按鈕（白底、`--border-control` 外框、`--fg-accent` 字、垂直置中），**只有最後一題、而且 `error.retryable` 時才出現**。
+- 右側「重試」外框按鈕（白底、`--border-control` 外框、`--fg-accent` 字、垂直置中），**只有最後一題、而且 `error.retryable` 時才出現**。連不上後端或收到一半斷線也算 `retryable`；模型服務沒開（503）由後端標成 `retryable`。
 - 有 `error.retrieval` 時下面列「已找到的條文　檢索有完成，可以先看這 {N} 條」，全部收合。
 - 有 `error.requestId` 時最下面小字「回報問題時請附上 ID：{requestId}」。
 

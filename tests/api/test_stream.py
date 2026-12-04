@@ -70,7 +70,7 @@ def test_stream_validates_before_streaming(make_steps: MakeSteps, make_client: M
         (
             OllamaError("連不上 Ollama"),
             False,
-            {"status": 503, "detail": "模型服務暫時無法使用，請稍後再試", "retryable": False},
+            {"status": 503, "detail": "模型服務暫時無法使用，請稍後再試", "retryable": True},
         ),
         (
             RuntimeError("C:/secret/path 出錯"),

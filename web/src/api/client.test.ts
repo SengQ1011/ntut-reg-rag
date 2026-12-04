@@ -92,6 +92,16 @@ describe('askStream', () => {
     expect(error.requestId).toBe(RID)
   })
 
+  it.each([
+    [500, false],
+    [502, true],
+    [503, true],
+  ])('a non-streaming HTTP %i has retryable %s', async (status, retryable) => {
+    mockFetch(JSON.stringify({ detail: '出錯了' }), { status })
+    const error = await errorOf(collect(askStream({ query: '休學', k: 5 })))
+    expect(error).toMatchObject({ status, retryable })
+  })
+
   it('replaces pydantic validation details with a readable message', async () => {
     mockFetch(JSON.stringify({ detail: [{ loc: ['body', 'query'], msg: 'too long' }] }), {
       status: 422,
@@ -108,13 +118,25 @@ describe('askStream', () => {
       }),
     )
     const error = await errorOf(collect(askStream({ query: '休學', k: 5 })))
-    expect(error).toMatchObject({ status: 0, retryable: false, requestId: null })
+    expect(error).toMatchObject({ status: 0, retryable: true, requestId: null })
   })
 
   it('reports a stream that ends without an answer', async () => {
     mockFetch(sse(['retrieval', { request_id: RID, retrieval: fakeRetrieval }]))
     const error = await errorOf(collect(askStream({ query: '休學', k: 5 })))
-    expect(error).toMatchObject({ status: 0, requestId: RID })
+    expect(error).toMatchObject({ status: 0, retryable: true, requestId: RID })
+  })
+
+  it('reports a connection that breaks halfway as retryable', async () => {
+    const body = new ReadableStream({
+      pull: (controller) => controller.error(new TypeError('network error')),
+    })
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response(body, { headers: { 'X-Request-ID': RID } })),
+    )
+    const error = await errorOf(collect(askStream({ query: '休學', k: 5 })))
+    expect(error).toMatchObject({ status: 0, retryable: true, requestId: RID })
   })
 
   it('lets an abort propagate as AbortError, not ApiError', async () => {
