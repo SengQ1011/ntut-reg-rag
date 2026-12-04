@@ -9,6 +9,7 @@
   | 共用資料 | 負責 | 入口 |
   |---|---|---|
   | `Chunk`（data/chunks.jsonl） | ① | `regrag.ingest.load_chunks(path) -> list[Chunk]` |
+  | doc2query 問法（data/expansions.jsonl） | ① | `regrag.ingest.load_expansions(path) -> dict[str, list[str]]` |
   | `RetrievalResult` | ② | `regrag.retrieval.search(query, k=10) -> RetrievalResult` |
   | `Answer` | ③ | `regrag.llm.answer(query, k=5, backend="ollama") -> Answer`；要先拿到檢索結果再拿回答時用 `regrag.llm.answer_steps(query, k=5, backend="ollama")` |
   | `DevQuery`（eval/dev.jsonl、eval/holdout.jsonl） | ④ | `regrag.evaluation.load_queries(path) -> list[DevQuery]`（待 ④ 搬過去，目前在 `evaluation/run_eval.py`，② 的 `runfile.py` 另有一份要刪） |

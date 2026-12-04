@@ -6,6 +6,9 @@
 """
 
 import argparse
+import json
+import time
+from collections.abc import Callable
 from pathlib import Path
 
 from regrag.ingest import load_chunks
@@ -23,14 +26,22 @@ DEFAULT_CHUNKS = Path("data/chunks.jsonl")
 DEFAULT_OUT = Path("data/expansions.jsonl")
 
 
-def _generate_one(client_complete, prompt: str, retries: int) -> list[str]:
+def _generate_one(
+    client_complete: Callable[[str], str],
+    prompt: str,
+    retries: int,
+    *,
+    retry_delay: float = 1.0,
+) -> list[str]:
     last_err: Exception | None = None
-    for _ in range(retries + 1):
+    for attempt in range(retries + 1):
         try:
             raw = client_complete(prompt)
-            return parse_queries(raw, min_queries=1, max_queries=5)
+            return parse_queries(raw, min_queries=3, max_queries=5)
         except Exception as exc:  # noqa: BLE001 - 允許重試 LLM 呼叫與 JSON 解析錯誤
             last_err = exc
+            if attempt < retries and retry_delay > 0:
+                time.sleep(retry_delay * (2**attempt))
     raise RuntimeError(f"連續 {retries + 1} 次產生失敗：{last_err}") from last_err
 
 
@@ -41,14 +52,17 @@ def main() -> None:
     parser.add_argument("--backend", choices=("gemini", "ollama"), default="gemini")
     parser.add_argument("--limit", type=int, default=0, help="本次最多產生 N 條（0 表示不限）")
     parser.add_argument("--retries", type=int, default=2, help="單條失敗時重試次數")
+    parser.add_argument("--retry-delay", type=float, default=1.0, help="重試間隔基礎秒數")
     parser.add_argument("--no-resume", action="store_true", help="已有問法的條文也重新產生")
     args = parser.parse_args()
+    if args.retry_delay < 0:
+        parser.error("--retry-delay 不可為負數")
 
     backend: Backend = args.backend
     client = make_client(backend)
     model_name = getattr(client, "model", backend)
     chunks = load_chunks(args.chunks)
-    existing = load_expansions(args.out)
+    existing = load_expansions(args.out) if args.out.exists() else {}
     todo = select_todo(chunks, existing, limit=args.limit, resume=not args.no_resume)
 
     print(
@@ -60,7 +74,9 @@ def main() -> None:
             chunks,
             existing,
             todo,
-            lambda c: _generate_one(client.complete, build_prompt(c), args.retries),
+            lambda c: _generate_one(
+                client.complete, build_prompt(c), args.retries, retry_delay=args.retry_delay
+            ),
             args.out,
             on_flush=lambda done: print(f"[{done}/{len(todo)}] 已寫入 {args.out}"),
         )
@@ -68,6 +84,17 @@ def main() -> None:
         print(f"\n中斷，已保留進度至 {args.out}")
         raise SystemExit(130) from None
 
+    if todo:
+        meta_path = args.out.with_suffix(".meta.json")
+        meta = {
+            "model": model_name,
+            "prompt_version": PROMPT_VERSION,
+            "generated": len(todo),
+            "total": written,
+        }
+        meta_path.write_text(
+            json.dumps(meta, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n"
+        )
     print(f"完成：共 {written} 條寫入 {args.out}（model={model_name}, prompt={PROMPT_VERSION}）")
 
 

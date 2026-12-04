@@ -1,9 +1,12 @@
-"""① 資料建置。對外只提供 load_chunks。"""
+"""① 資料建置。對外提供 load_chunks 與 load_expansions。"""
 
 import json
 from pathlib import Path
 
+from regrag.ingest.expand import load_expansions
 from regrag.schemas import Chunk
+
+__all__ = ["load_chunks", "load_expansions"]
 
 
 def load_chunks(path: str | Path = "data/chunks.jsonl") -> list[Chunk]:

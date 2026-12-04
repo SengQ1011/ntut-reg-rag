@@ -8,7 +8,9 @@ from pathlib import Path
 
 import pytest
 
+from regrag.ingest import load_expansions as ingest_load_expansions
 from regrag.ingest.expand import (
+    PROMPT_VERSION,
     build_prompt,
     fill_expansions,
     load_expansions,
@@ -106,8 +108,36 @@ def test_write_and_load_expansions_roundtrip(tmp_path: Path) -> None:
     }
 
 
-def test_load_expansions_missing_file_returns_empty(tmp_path: Path) -> None:
-    assert load_expansions(tmp_path / "missing.jsonl") == {}
+def test_load_expansions_missing_file_raises(tmp_path: Path) -> None:
+    with pytest.raises(FileNotFoundError):
+        load_expansions(tmp_path / "missing.jsonl")
+
+
+def test_load_expansions_rejects_invalid_json_with_line_no(tmp_path: Path) -> None:
+    path = tmp_path / "expansions.jsonl"
+    path.write_text("not json\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="expansions.jsonl:1"):
+        load_expansions(path)
+
+
+def test_load_expansions_rejects_non_string_chunk_id(tmp_path: Path) -> None:
+    path = tmp_path / "expansions.jsonl"
+    path.write_text(json.dumps({"chunk_id": 123, "queries": ["問題"]}), encoding="utf-8")
+    with pytest.raises(ValueError, match="expansions.jsonl:1 'chunk_id'"):
+        load_expansions(path)
+
+
+def test_load_expansions_exported_from_ingest_package(tmp_path: Path) -> None:
+    out = write_expansions([("fake-rules#art1", ["問題一"])], tmp_path / "expansions.jsonl")
+    assert ingest_load_expansions(out) == {"fake-rules#art1": ["問題一"]}
+
+
+def test_load_expansions_rejects_duplicate_chunk_id(tmp_path: Path) -> None:
+    path = tmp_path / "expansions.jsonl"
+    line = json.dumps({"chunk_id": "fake-rules#art1", "queries": ["問題"]})
+    path.write_text(f"{line}\n{line}\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="重複的 chunk_id"):
+        load_expansions(path)
 
 
 @pytest.mark.parametrize("bad_queries", ["abc", [123], None, {"a": 1}])
@@ -212,15 +242,71 @@ def _fake_complete(replies: list[str]) -> Callable[[str], str]:
     return lambda _: next(it)
 
 
-def test_generate_one_retries_until_valid_reply() -> None:
-    complete = _fake_complete(["not json", '{"queries": ["問題"]}'])
-    assert _load_script()._generate_one(complete, "prompt", 1) == ["問題"]
+def test_generate_one_retries_until_valid_reply(monkeypatch: pytest.MonkeyPatch) -> None:
+    sleeps: list[float] = []
+    script = _load_script()
+    monkeypatch.setattr(script.time, "sleep", sleeps.append)
+    complete = _fake_complete(["bad", "still bad", '{"queries": ["問題1", "問題2", "問題3"]}'])
+    assert script._generate_one(complete, "prompt", 2, retry_delay=0.5) == [
+        "問題1",
+        "問題2",
+        "問題3",
+    ]
+    assert sleeps == [0.5, 1.0]
+
+
+def test_main_rejects_negative_retry_delay(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    script = _load_script()
+    monkeypatch.setattr("sys.argv", ["gen_queries.py", "--retry-delay", "-1"])
+    with pytest.raises(SystemExit):
+        script.main()
+    assert "不可為負數" in capsys.readouterr().err
+
+
+def test_main_creates_new_output_and_meta(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    chunks = _fake_chunks(2)
+    chunks_path = tmp_path / "chunks.jsonl"
+    chunks_path.write_text("\n".join(c.model_dump_json() for c in chunks), encoding="utf-8")
+    out = tmp_path / "new_expansions.jsonl"
+
+    class FakeClient:
+        model = "fake-new"
+
+        def complete(self, prompt: str) -> str:
+            return '{"queries": ["問題1", "問題2", "問題3"]}'
+
+    script = _load_script()
+    monkeypatch.setattr(script, "make_client", lambda _: FakeClient())
+    monkeypatch.setattr(
+        "sys.argv",
+        ["gen_queries.py", "--chunks", str(chunks_path), "--out", str(out), "--retry-delay", "0"],
+    )
+    script.main()
+    assert load_expansions(out) == {
+        "fake-rules#art1": ["問題1", "問題2", "問題3"],
+        "fake-rules#art2": ["問題1", "問題2", "問題3"],
+    }
+    meta = json.loads(out.with_suffix(".meta.json").read_text(encoding="utf-8"))
+    assert meta == {
+        "model": "fake-new",
+        "prompt_version": PROMPT_VERSION,
+        "generated": 2,
+        "total": 2,
+    }
+
+
+def test_generate_one_rejects_fewer_than_three_queries() -> None:
+    complete = _fake_complete(['{"queries": ["太少1", "太少2"]}'])
+    with pytest.raises(RuntimeError, match="至少 3 個"):
+        _load_script()._generate_one(complete, "prompt", 0, retry_delay=0.0)
 
 
 def test_generate_one_raises_after_all_retries() -> None:
     complete = _fake_complete(["bad", "bad"])
     with pytest.raises(RuntimeError, match="連續 2 次"):
-        _load_script()._generate_one(complete, "prompt", 1)
+        _load_script()._generate_one(complete, "prompt", 1, retry_delay=0.0)
 
 
 def test_main_with_limit_keeps_existing_file(
@@ -235,15 +321,22 @@ def test_main_with_limit_keeps_existing_file(
         model = "fake"
 
         def complete(self, prompt: str) -> str:
-            return '{"queries": ["新"]}'
+            return '{"queries": ["新1", "新2", "新3"]}'
 
     script = _load_script()
     monkeypatch.setattr(script, "make_client", lambda _: FakeClient())
     argv = ["gen_queries.py", "--chunks", str(chunks_path), "--out", str(out), "--limit", "1"]
-    monkeypatch.setattr("sys.argv", [*argv, "--no-resume"])
+    monkeypatch.setattr("sys.argv", [*argv, "--no-resume", "--retry-delay", "0"])
     script.main()
     assert load_expansions(out) == {
-        "fake-rules#art1": ["新"],
+        "fake-rules#art1": ["新1", "新2", "新3"],
         "fake-rules#art2": ["舊"],
         "fake-rules#art3": ["舊"],
+    }
+    meta = json.loads(out.with_suffix(".meta.json").read_text(encoding="utf-8"))
+    assert meta == {
+        "model": "fake",
+        "prompt_version": PROMPT_VERSION,
+        "generated": 1,
+        "total": 3,
     }

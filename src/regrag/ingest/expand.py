@@ -102,19 +102,25 @@ def write_expansions(
 
 
 def load_expansions(path: str | Path) -> dict[str, list[str]]:
-    """讀取 expansions.jsonl，回傳 {chunk_id: queries}。檔案不存在時回傳空字典。"""
+    """讀取 expansions.jsonl，回傳 {chunk_id: queries}。檔案不存在時丟 FileNotFoundError。"""
     in_path = Path(path)
-    if not in_path.exists():
-        return {}
     result: dict[str, list[str]] = {}
     for no, line in enumerate(in_path.read_text(encoding="utf-8-sig").splitlines(), start=1):
         if not line.strip():
             continue
-        obj = json.loads(line)
+        try:
+            obj = json.loads(line)
+        except ValueError as exc:
+            raise ValueError(f"{in_path}:{no} 不是合法 JSON：{exc}") from exc
         if not isinstance(obj, dict) or "chunk_id" not in obj or "queries" not in obj:
             raise ValueError(f"{in_path}:{no} 格式錯誤，需包含 chunk_id 與 queries")
+        cid = obj["chunk_id"]
+        if not isinstance(cid, str):
+            raise ValueError(f"{in_path}:{no} 'chunk_id' 必須是字串")
+        if cid in result:
+            raise ValueError(f"{in_path}:{no} 重複的 chunk_id：{cid}")
         try:
-            result[str(obj["chunk_id"])] = _require_str_list(obj["queries"])
+            result[cid] = _require_str_list(obj["queries"])
         except ValueError as exc:
             raise ValueError(f"{in_path}:{no} {exc}") from exc
     return result
