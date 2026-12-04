@@ -37,6 +37,7 @@
 - 問答（未實作）：uv run python -m regrag.ask "問題"
 - 評估：uv run python -m regrag.evaluation.run_eval --run eval/runs/xxx.trec [--qrels eval/dev.qrels] [--per-query]
 - 回歸檢查（CI 也跑）：uv run python -m regrag.evaluation.regression --run eval/runs/bm25.trec [--update]
+- 雙人標註一致性：uv run python -m regrag.evaluation.agreement A.qrels B.qrels [--pool 候選清單.txt]
 
 ## 程式風格
 - 型別標註、函式短小、中文註解可以。不確定的地方直接問，不要自己猜。
