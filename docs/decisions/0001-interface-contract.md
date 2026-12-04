@@ -3,7 +3,7 @@
 日期：2026-11-23
 
 ## 決定
-四個模組只透過 `src/regrag/schemas.py` 的型別與三個函式（load_chunks / search / answer）互叫。
+四個模組只透過 `src/regrag/schemas.py` 的型別與三個函式（load_chunks / search / answer）互叫。（已由 [0003](0003-shared-data-owner-entry.md) 修改：改成每種共用資料由負責模組提供入口。）
 先用假資料把整條流程接通（11/25），再各自加厚。
 
 ## 原因
