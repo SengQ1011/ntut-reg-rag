@@ -38,8 +38,12 @@ def format_sse(event: str, data: Mapping[str, Any]) -> str:
 def stream_answer(
     steps: Iterator[Step], request_id: str, on_done: Callable[[Outcome], None]
 ) -> Iterator[str]:
-    """把 steps 轉成 SSE 文字。on_done 剛好被呼叫一次，連線提早關掉也算（status 499）。"""
+    """把 steps 轉成 SSE 文字。on_done 剛好被呼叫一次，連線提早關掉也算（status 499）。
+
+    回答送出去之後才算 200：生成中使用者就離開時，LLM 仍會跑完，但那次要記成 499。
+    """
     retrieval: RetrievalResult | None = None
+    answer: Answer | None = None
     reported = False
 
     def report(outcome: Outcome) -> None:
@@ -54,10 +58,12 @@ def stream_answer(
                 payload = {"request_id": request_id, "retrieval": step.model_dump(mode="json")}
                 yield format_sse("retrieval", payload)
             else:
-                report(Outcome(200, answer=step))
+                answer = step
                 yield format_sse(
                     "answer", {"request_id": request_id, "answer": step.model_dump(mode="json")}
                 )
+                # 能走到這裡，代表呼叫端在回答送出後又來要下一段，連線還在
+                report(Outcome(200, answer=step))
         if not reported:
             raise RuntimeError("answer_steps 沒有交出 Answer")
     except Exception as exc:
@@ -75,4 +81,4 @@ def stream_answer(
     finally:
         # 走到這裡還沒回報，代表 generator 在中途被關掉（GeneratorExit）
         if not reported:
-            report(Outcome(CLIENT_CLOSED, retrieval=retrieval))
+            report(Outcome(CLIENT_CLOSED, answer=answer, retrieval=retrieval))
