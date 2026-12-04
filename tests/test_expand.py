@@ -1,0 +1,249 @@
+"""tests/test_expand.py：測試 doc2query 問法擴展的 prompt 組裝、解析與 JSONL 讀寫。"""
+
+import importlib.util
+import json
+from collections.abc import Callable
+from datetime import date
+from pathlib import Path
+
+import pytest
+
+from regrag.ingest.expand import (
+    build_prompt,
+    fill_expansions,
+    load_expansions,
+    parse_queries,
+    select_todo,
+    write_expansions,
+)
+from regrag.schemas import Chunk
+
+
+def _fake_chunk(
+    chunk_id: str = "fake-rules#art1",
+    *,
+    chapter: str | None = "第二篇 大學部 第四章 退學",
+    applies_to: str | None = "112學年度起入學",
+) -> Chunk:
+    return Chunk(
+        chunk_id=chunk_id,
+        doc_id="fake-rules",
+        doc_title="假設大學學則",
+        article_no="第1條",
+        text="學生學業成績連續兩學期不及格學分數達二分之一者，應令退學。",
+        source_url="https://example.com/fake.pdf",
+        office="教務處",
+        amended_date=date(2025, 1, 1),
+        applies_to=applies_to,
+        raw_sha256="0" * 64,
+        chapter=chapter,
+    )
+
+
+def test_build_prompt_includes_doc_title_chapter_and_applies_to() -> None:
+    prompt = build_prompt(_fake_chunk())
+    assert "假設大學學則" in prompt
+    assert "第二篇 大學部 第四章 退學" in prompt
+    assert "112學年度起入學" in prompt
+    assert "第1條" in prompt
+    assert "應令退學" in prompt
+
+
+def test_build_prompt_omits_optional_fields_when_none() -> None:
+    prompt = build_prompt(_fake_chunk(chapter=None, applies_to=None))
+    assert "篇章：" not in prompt
+    assert "適用對象：" not in prompt
+    assert "假設大學學則" in prompt
+
+
+def test_parse_queries_handles_json_and_code_fence() -> None:
+    raw = (
+        '```json\n{"queries": [" 被當一半會怎樣？ ", '
+        '"連續兩學期不及格會退學嗎？", "被當一半會怎樣？", ""]}\n```'
+    )
+    queries = parse_queries(raw)
+    assert queries == ["被當一半會怎樣？", "連續兩學期不及格會退學嗎？"]
+
+
+def test_parse_queries_caps_at_max_queries() -> None:
+    raw = json.dumps({"queries": [f"問題{i}" for i in range(1, 8)]}, ensure_ascii=False)
+    assert parse_queries(raw, max_queries=5) == ["問題1", "問題2", "問題3", "問題4", "問題5"]
+
+
+@pytest.mark.parametrize(
+    "bad_raw",
+    [
+        "",
+        "not json",
+        '{"wrong_key": ["a"]}',
+        '{"queries": "not a list"}',
+        '{"queries": [123]}',
+        '{"queries": ["   ", ""]}',
+    ],
+)
+def test_parse_queries_rejects_invalid_payload(bad_raw: str) -> None:
+    with pytest.raises(ValueError):
+        parse_queries(bad_raw)
+
+
+def test_write_and_load_expansions_roundtrip(tmp_path: Path) -> None:
+    out = tmp_path / "expansions.jsonl"
+    records = [
+        ("fake-rules#art1", ["被當一半會怎樣？", "雙二一會退學嗎？"]),
+        {"chunk_id": "fake-rules#art2", "queries": ["休學最長幾年？"]},
+    ]
+    written = write_expansions(records, out)
+    assert written == out
+    lines = out.read_text(encoding="utf-8").splitlines()
+    assert len(lines) == 2
+    assert json.loads(lines[0]) == {
+        "chunk_id": "fake-rules#art1",
+        "queries": ["被當一半會怎樣？", "雙二一會退學嗎？"],
+    }
+    assert load_expansions(out) == {
+        "fake-rules#art1": ["被當一半會怎樣？", "雙二一會退學嗎？"],
+        "fake-rules#art2": ["休學最長幾年？"],
+    }
+
+
+def test_load_expansions_missing_file_returns_empty(tmp_path: Path) -> None:
+    assert load_expansions(tmp_path / "missing.jsonl") == {}
+
+
+@pytest.mark.parametrize("bad_queries", ["abc", [123], None, {"a": 1}])
+def test_load_expansions_rejects_non_string_list(tmp_path: Path, bad_queries: object) -> None:
+    path = tmp_path / "expansions.jsonl"
+    path.write_text(
+        json.dumps({"chunk_id": "fake-rules#art1", "queries": bad_queries}), encoding="utf-8"
+    )
+    with pytest.raises(ValueError, match="expansions.jsonl:1"):
+        load_expansions(path)
+
+
+@pytest.mark.parametrize(
+    "bad_record",
+    [("fake-rules#art1", "abc"), {"chunk_id": "fake-rules#art1", "queries": "abc"}],
+)
+def test_write_expansions_rejects_non_string_list(tmp_path: Path, bad_record: object) -> None:
+    out = tmp_path / "expansions.jsonl"
+    with pytest.raises(ValueError, match="字串陣列"):
+        write_expansions([bad_record], out)
+    assert not out.exists()
+
+
+def test_write_expansions_uses_lf(tmp_path: Path) -> None:
+    out = write_expansions([("fake-rules#art1", ["問題"])], tmp_path / "expansions.jsonl")
+    assert b"\r\n" not in out.read_bytes()
+
+
+def _fake_chunks(n: int) -> list[Chunk]:
+    return [_fake_chunk(f"fake-rules#art{i}") for i in range(1, n + 1)]
+
+
+def _ids(chunks: list[Chunk]) -> list[str]:
+    return [c.chunk_id for c in chunks]
+
+
+def test_select_todo_applies_limit_to_uncached_chunks() -> None:
+    chunks = _fake_chunks(5)
+    todo = select_todo(chunks, {"fake-rules#art1": ["舊"]}, limit=2)
+    assert _ids(todo) == ["fake-rules#art2", "fake-rules#art3"]
+
+
+def test_select_todo_without_resume_includes_cached_chunks() -> None:
+    chunks = _fake_chunks(3)
+    todo = select_todo(chunks, {"fake-rules#art1": ["舊"]}, limit=2, resume=False)
+    assert _ids(todo) == ["fake-rules#art1", "fake-rules#art2"]
+
+
+def test_fill_expansions_keeps_cached_entries_outside_todo(tmp_path: Path) -> None:
+    chunks = _fake_chunks(4)
+    out = tmp_path / "expansions.jsonl"
+    existing = {c.chunk_id: ["舊"] for c in chunks}
+    written = fill_expansions(chunks, existing, chunks[:1], lambda _: ["新"], out)
+    assert written == 4
+    assert load_expansions(out) == {**existing, "fake-rules#art1": ["新"]}
+    assert list(load_expansions(out)) == _ids(chunks)
+
+
+@pytest.mark.parametrize("error", [RuntimeError, KeyboardInterrupt])
+def test_fill_expansions_saves_progress_on_failure(
+    tmp_path: Path, error: type[BaseException]
+) -> None:
+    chunks = _fake_chunks(5)
+    out = tmp_path / "expansions.jsonl"
+
+    def generate(chunk: Chunk) -> list[str]:
+        if chunk.chunk_id == "fake-rules#art4":
+            raise error("fake failure")
+        return ["新"]
+
+    with pytest.raises(error):
+        fill_expansions(chunks, {}, chunks, generate, out, flush_every=20)
+    assert list(load_expansions(out)) == _ids(chunks[:3])
+
+
+def test_fill_expansions_reports_progress_every_flush(tmp_path: Path) -> None:
+    chunks = _fake_chunks(5)
+    seen: list[int] = []
+    fill_expansions(
+        chunks,
+        {},
+        chunks,
+        lambda _: ["新"],
+        tmp_path / "expansions.jsonl",
+        flush_every=2,
+        on_flush=seen.append,
+    )
+    assert seen == [2, 4, 5]
+
+
+def _load_script() -> object:
+    path = Path(__file__).resolve().parents[1] / "scripts" / "gen_queries.py"
+    spec = importlib.util.spec_from_file_location("gen_queries_script", path)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def _fake_complete(replies: list[str]) -> Callable[[str], str]:
+    it = iter(replies)
+    return lambda _: next(it)
+
+
+def test_generate_one_retries_until_valid_reply() -> None:
+    complete = _fake_complete(["not json", '{"queries": ["問題"]}'])
+    assert _load_script()._generate_one(complete, "prompt", 1) == ["問題"]
+
+
+def test_generate_one_raises_after_all_retries() -> None:
+    complete = _fake_complete(["bad", "bad"])
+    with pytest.raises(RuntimeError, match="連續 2 次"):
+        _load_script()._generate_one(complete, "prompt", 1)
+
+
+def test_main_with_limit_keeps_existing_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    chunks = _fake_chunks(3)
+    chunks_path = tmp_path / "chunks.jsonl"
+    chunks_path.write_text("\n".join(c.model_dump_json() for c in chunks), encoding="utf-8")
+    out = write_expansions([(c.chunk_id, ["舊"]) for c in chunks], tmp_path / "expansions.jsonl")
+
+    class FakeClient:
+        model = "fake"
+
+        def complete(self, prompt: str) -> str:
+            return '{"queries": ["新"]}'
+
+    script = _load_script()
+    monkeypatch.setattr(script, "make_client", lambda _: FakeClient())
+    argv = ["gen_queries.py", "--chunks", str(chunks_path), "--out", str(out), "--limit", "1"]
+    monkeypatch.setattr("sys.argv", [*argv, "--no-resume"])
+    script.main()
+    assert load_expansions(out) == {
+        "fake-rules#art1": ["新"],
+        "fake-rules#art2": ["舊"],
+        "fake-rules#art3": ["舊"],
+    }

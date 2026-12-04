@@ -1,0 +1,75 @@
+"""為每條校規產生學生可能的問法（doc2query），寫入 data/expansions.jsonl。
+
+用法：
+  uv run --env-file .env python scripts/gen_queries.py --backend gemini
+  uv run python scripts/gen_queries.py --backend ollama --limit 10
+"""
+
+import argparse
+from pathlib import Path
+
+from regrag.ingest import load_chunks
+from regrag.ingest.expand import (
+    PROMPT_VERSION,
+    build_prompt,
+    fill_expansions,
+    load_expansions,
+    parse_queries,
+    select_todo,
+)
+from regrag.llm.backends import Backend, make_client
+
+DEFAULT_CHUNKS = Path("data/chunks.jsonl")
+DEFAULT_OUT = Path("data/expansions.jsonl")
+
+
+def _generate_one(client_complete, prompt: str, retries: int) -> list[str]:
+    last_err: Exception | None = None
+    for _ in range(retries + 1):
+        try:
+            raw = client_complete(prompt)
+            return parse_queries(raw, min_queries=1, max_queries=5)
+        except Exception as exc:  # noqa: BLE001 - 允許重試 LLM 呼叫與 JSON 解析錯誤
+            last_err = exc
+    raise RuntimeError(f"連續 {retries + 1} 次產生失敗：{last_err}") from last_err
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="產生 doc2query 問法檔")
+    parser.add_argument("--chunks", type=Path, default=DEFAULT_CHUNKS)
+    parser.add_argument("--out", type=Path, default=DEFAULT_OUT)
+    parser.add_argument("--backend", choices=("gemini", "ollama"), default="gemini")
+    parser.add_argument("--limit", type=int, default=0, help="本次最多產生 N 條（0 表示不限）")
+    parser.add_argument("--retries", type=int, default=2, help="單條失敗時重試次數")
+    parser.add_argument("--no-resume", action="store_true", help="已有問法的條文也重新產生")
+    args = parser.parse_args()
+
+    backend: Backend = args.backend
+    client = make_client(backend)
+    model_name = getattr(client, "model", backend)
+    chunks = load_chunks(args.chunks)
+    existing = load_expansions(args.out)
+    todo = select_todo(chunks, existing, limit=args.limit, resume=not args.no_resume)
+
+    print(
+        f"model={model_name} prompt_version={PROMPT_VERSION} total={len(chunks)} todo={len(todo)}"
+    )
+
+    try:
+        written = fill_expansions(
+            chunks,
+            existing,
+            todo,
+            lambda c: _generate_one(client.complete, build_prompt(c), args.retries),
+            args.out,
+            on_flush=lambda done: print(f"[{done}/{len(todo)}] 已寫入 {args.out}"),
+        )
+    except KeyboardInterrupt:
+        print(f"\n中斷，已保留進度至 {args.out}")
+        raise SystemExit(130) from None
+
+    print(f"完成：共 {written} 條寫入 {args.out}（model={model_name}, prompt={PROMPT_VERSION}）")
+
+
+if __name__ == "__main__":
+    main()
