@@ -131,6 +131,7 @@ def test_bom_does_not_break_first_qid(tmp_path):
     [
         "fake-q1 0 fake-a#art1\n",
         "fake-q1 0 fake-a#art1 -1\n",
+        "fake-q1 0 fake-a#art1 22\n",  # 打錯成 22，不可多出一個等級
         "fake-q1 0 fake-a#art1 2\nfake-q1 0 fake-a#art1 1\n",
         "fake-q1 0 fake-a#art1 0\nfake-q1 0 fake-a#art1 2\n",  # 先標 0 分也算重複
     ],
