@@ -240,7 +240,7 @@ interface Turn {
 - 新腳本 `scripts/export_regulations.py`：
   - 用 `regrag.ingest.load_chunks(path)` 讀 chunks（預設 `data/chunks.jsonl`，可用參數指定），依 `doc_id` 分組，保留第一次出現的順序。
   - 每部法規輸出 `{ doc_id, title, source_url, amended_date }`。`title` 是 `doc_title` 去掉開頭的「國立臺北科技大學」（設計稿這樣顯示，例如「學則」）；去掉後變空字串就用原名。
-  - 另外輸出 `fetched_date`：`data/manifest.csv` 裡 `fetched_at` 最新那一天（`YYYY-MM-DD`），讀不到就是 null。
+  - 另外輸出 `fetched_date`：`data/manifest.csv` 裡 `fetched_at` 最早那一天（`YYYY-MM-DD`），讀不到就是 null。
   - 寫到 `web/src/data/regulations.gen.json`：`{ "fetched_date": "...", "regulations": [...] }`，key 排序固定、結尾換行，讓 diff 乾淨。
 - `web/package.json` 加 `"gen:regulations": "uv run python ../scripts/export_regulations.py ../data/chunks.jsonl src/data/regulations.gen.json && prettier --write src/data/regulations.gen.json"`。
 - **產生的 JSON 要 commit**（跟 `schema.gen.ts` 一樣），這樣 `npm run dev`、`npm test` 不用先跑 Python。法規有增減（重切 chunks）後要重跑 `npm run gen:regulations`。

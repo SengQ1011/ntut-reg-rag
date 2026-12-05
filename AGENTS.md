@@ -42,7 +42,7 @@
 - 網頁 build：cd web && npm run build，之後 uv run python -m regrag.api 就能直接開網頁
 - 網頁除錯：網址加 ?debug（例如 http://127.0.0.1:8000/?debug）顯示 k 值、檢索分數、模型與 request ID
 - 重新產生 API 型別：cd web && npm run gen:api
-- 重新產生收錄的法規清單（chunks 改了要跑，CI 會檢查）：cd web && npm run gen:regulations
+- 重新產生收錄的法規清單（data/chunks.jsonl 或 data/manifest.csv 改了要跑，CI 會檢查）：cd web && npm run gen:regulations
 - 開網頁給人看：照 README「開網頁」
 
 ## 程式風格

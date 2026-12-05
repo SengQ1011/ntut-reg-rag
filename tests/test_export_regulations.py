@@ -64,14 +64,15 @@ def test_display_title(script: ModuleType, doc_title: str, expected: str) -> Non
     assert script.display_title(doc_title) == expected
 
 
-def test_latest_fetched_date(script: ModuleType, tmp_path: Path) -> None:
-    path = _manifest(tmp_path, "2026-11-28T09:00:00+08:00", "2026-11-29T12:14:07+08:00", "", "壞掉")
-    assert script.latest_fetched_date(path) == "2026-11-29"
+def test_earliest_fetched_date(script: ModuleType, tmp_path: Path) -> None:
+    """只重抓幾部時，日期不能讓人以為全部都是那天抓的，所以取最早的。"""
+    path = _manifest(tmp_path, "2026-11-29T12:14:07+08:00", "2026-11-28T09:00:00+08:00", "", "壞掉")
+    assert script.earliest_fetched_date(path) == "2026-11-28"
 
 
 def test_no_usable_fetched_date_is_null(script: ModuleType, tmp_path: Path) -> None:
-    assert script.latest_fetched_date(tmp_path / "missing.csv") is None
-    assert script.latest_fetched_date(_manifest(tmp_path, "")) is None
+    assert script.earliest_fetched_date(tmp_path / "missing.csv") is None
+    assert script.earliest_fetched_date(_manifest(tmp_path, "")) is None
 
 
 def test_main_writes_stable_json(script: ModuleType, tmp_path: Path) -> None:

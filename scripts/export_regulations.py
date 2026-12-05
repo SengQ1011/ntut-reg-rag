@@ -51,14 +51,17 @@ def _parse_day(value: str | None) -> date | None:
         return None
 
 
-def latest_fetched_date(manifest: Path) -> str | None:
-    """manifest 裡最新的抓取日期；檔案不存在或沒有可用的日期就是 None。"""
+def earliest_fetched_date(manifest: Path) -> str | None:
+    """manifest 裡最早的抓取日期；檔案不存在或沒有可用的日期就是 None。
+
+    取最早而不是最新：只重抓幾部法規時，畫面上的日期才不會讓人以為全部都是那天抓的。
+    """
     if not manifest.is_file():
         return None
     with manifest.open(encoding="utf-8-sig", newline="") as f:
         days = [_parse_day(row.get("fetched_at")) for row in csv.DictReader(f)]
-    latest = max((day for day in days if day), default=None)
-    return latest.isoformat() if latest else None
+    earliest = min((day for day in days if day), default=None)
+    return earliest.isoformat() if earliest else None
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -69,7 +72,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     data = {
-        "fetched_date": latest_fetched_date(args.manifest),
+        "fetched_date": earliest_fetched_date(args.manifest),
         "regulations": list_regulations(load_chunks(args.chunks)),
     }
     args.output.parent.mkdir(parents=True, exist_ok=True)
