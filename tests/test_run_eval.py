@@ -213,3 +213,5 @@ def test_evaluate_supports_extended_recall_and_mrr_cutoffs():
     assert means["recall@20"] == 1.0
     with pytest.raises(ValueError, match="不支援的指標"):
         evaluate({"fake-q1": ranking}, qrels, metrics=("bad_metric",))
+    with pytest.raises(ValueError, match="不支援的指標"):
+        evaluate({"fake-q1": ranking}, qrels, metrics=("mrr@0",))

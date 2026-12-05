@@ -99,3 +99,39 @@ def test_bm25f_cv_flag_outputs_cv_and_full_rows(tmp_path, capsys):
     assert "bm25f-cv picks:" in out
     assert "bm25f-exp-cv" in out
     assert "bm25f-exp-full" in out
+    assert "dev-001" in load_run(tmp_path / "bm25f-exp-cv.trec")
+    assert "dev-001" in load_run(tmp_path / "bm25f-exp-full.trec")
+
+
+def test_select_two_fold_uses_opposite_fold_and_prefers_default_on_tie():
+    def _row(r5: float, ndcg: float) -> dict[str, float]:
+        return {
+            "recall@5": r5,
+            "recall@10": r5,
+            "recall@20": r5,
+            "recall@50": r5,
+            "mrr@10": r5,
+            "ndcg@10": ndcg,
+        }
+
+    # 奇數題由 (2.0, 2.0) 獲勝；偶數題由 (0.5, 2.0) 獲勝
+    cand_scores = {
+        (0.5, 0.5): {"dev-001": _row(0.0, 0.0), "dev-002": _row(0.0, 0.0)},
+        (1.0, 1.0): {"dev-001": _row(0.5, 0.5), "dev-002": _row(0.5, 0.5)},
+        (2.0, 2.0): {"dev-001": _row(1.0, 1.0), "dev-002": _row(0.1, 0.1)},
+        (0.5, 2.0): {"dev-001": _row(0.2, 0.2), "dev-002": _row(1.0, 1.0)},
+    }
+    cv_pq, (b_odd, b_even, _) = run_ablation.select_two_fold(cand_scores, ["dev-001", "dev-002"])
+    assert b_odd == (2.0, 2.0)
+    assert b_even == (0.5, 2.0)
+    # 偶數題用 odd 選出的 (2.0, 2.0) 分數；奇數題用 even 選出的 (0.5, 2.0) 分數
+    assert cv_pq["dev-002"]["recall@5"] == 0.1
+    assert cv_pq["dev-001"]["recall@5"] == 0.2
+
+    # 同分時優先選 (1.0, 1.0)，不選網格第一組 (0.5, 0.5)
+    tied = {
+        (0.5, 0.5): {"dev-001": _row(0.5, 0.5), "dev-002": _row(0.5, 0.5)},
+        (1.0, 1.0): {"dev-001": _row(0.5, 0.5), "dev-002": _row(0.5, 0.5)},
+    }
+    _, (t_odd, t_even, t_all) = run_ablation.select_two_fold(tied, ["dev-001", "dev-002"])
+    assert (t_odd, t_even, t_all) == ((1.0, 1.0), (1.0, 1.0), (1.0, 1.0))

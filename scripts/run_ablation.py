@@ -29,8 +29,8 @@ from regrag.retrieval.presets import (
     EXPANSION_VARIANTS,
     build,
 )
-from regrag.retrieval.runfile import run_queries, write_run
-from regrag.schemas import Chunk, DevQuery
+from regrag.retrieval.runfile import run_queries, trec_lines, write_run
+from regrag.schemas import Chunk, DevQuery, RetrievalResult
 
 BASELINE = ABLATION_NAMES[0]
 RUN_K = 50
@@ -85,6 +85,40 @@ def _qid_parity(qid: str) -> int:
     return int(digits) % 2
 
 
+def select_two_fold(
+    cand_scores: Mapping[tuple[float, float], PerQuery],
+    qids: Sequence[str],
+    *,
+    default: tuple[float, float] = (1.0, 1.0),
+) -> tuple[
+    dict[str, Mapping[str, float]],
+    tuple[tuple[float, float], tuple[float, float], tuple[float, float]],
+]:
+    """對 (title, exp) 候選權重做奇偶 qid 2-fold 選擇。
+
+    依 recall@5、次看 ndcg@10 選最佳組，兩者皆同分時優先選 default（1.0, 1.0）。
+    回傳 (2-fold 合併逐題分數, (奇數選, 偶數選, 全量選))。
+    """
+    candidates = list(cand_scores)
+
+    def _subset_key(c: tuple[float, float], subset: Sequence[str]) -> tuple[float, float, int]:
+        means = mean_scores({qid: cand_scores[c][qid] for qid in subset}, metrics=ABLATION_METRICS)
+        return (round(means["recall@5"], 12), round(means["ndcg@10"], 12), int(c == default))
+
+    odd_qids = [qid for qid in qids if _qid_parity(qid) == 1]
+    even_qids = [qid for qid in qids if _qid_parity(qid) == 0]
+    best_odd = max(candidates, key=lambda c: _subset_key(c, odd_qids)) if odd_qids else default
+    best_even = max(candidates, key=lambda c: _subset_key(c, even_qids)) if even_qids else default
+    best_all = max(candidates, key=lambda c: _subset_key(c, qids))
+
+    cv_per_query: dict[str, Mapping[str, float]] = {}
+    for qid in even_qids:
+        cv_per_query[qid] = cand_scores[best_odd][qid]
+    for qid in odd_qids:
+        cv_per_query[qid] = cand_scores[best_even][qid]
+    return cv_per_query, (best_odd, best_even, best_all)
+
+
 def bm25f_two_fold_cv(
     chunks: Sequence[Chunk],
     queries: Sequence[DevQuery],
@@ -93,50 +127,44 @@ def bm25f_two_fold_cv(
     *,
     grid: Sequence[float] = BM25F_CV_GRID,
 ) -> tuple[
-    PerQuery, PerQuery, tuple[tuple[float, float], tuple[float, float], tuple[float, float]]
+    PerQuery,
+    PerQuery,
+    tuple[tuple[float, float], tuple[float, float], tuple[float, float]],
+    list[str],
+    list[str],
 ]:
     """對 bm25f-exp 的 (title, exp) 權重做奇偶 qid 2-fold 交叉驗證。
 
-    回傳 (2-fold 合併逐題分數, 全量最佳逐題分數, (奇數選, 偶數選, 全量選))。
+    回傳 (2-fold 合併逐題分數, 全量最佳逐題分數, (奇數選, 偶數選, 全量選), cv run 行, full run 行)。
     """
     candidates = [(wt, we) for wt in grid for we in grid]
     cand_scores: dict[tuple[float, float], PerQuery] = {}
+    cand_results: dict[tuple[float, float], dict[str, RetrievalResult]] = {}
     for wt, we in candidates:
         weights = {"title": wt, "chapter": 1.0, "text": 1.0, "exp": we}
         retriever = build("bm25f-exp", chunks, expansions=expansions, weights=weights)
-        run = {
-            q.qid: [h.chunk_id for h in retriever.search(q.query, RUN_K).hits]
-            for q in queries
-            if q.answerable
-        }
+        run: dict[str, list[str]] = {}
+        per_q_results: dict[str, RetrievalResult] = {}
+        for q in queries:
+            if not q.answerable:
+                continue
+            res = retriever.search(q.query, RUN_K)
+            per_q_results[q.qid] = res
+            run[q.qid] = [h.chunk_id for h in res.hits]
         cand_scores[(wt, we)] = evaluate(run, qrels, metrics=ABLATION_METRICS)
+        cand_results[(wt, we)] = per_q_results
 
-    def _subset_key(pq: PerQuery, qids: Sequence[str]) -> tuple[float, float]:
-        sub = {qid: pq[qid] for qid in qids}
-        means = mean_scores(sub, metrics=ABLATION_METRICS)
-        return (means["recall@5"], means["ndcg@10"])
-
-    all_qids = sorted(qrels)
-    odd_qids = [qid for qid in all_qids if _qid_parity(qid) == 1]
-    even_qids = [qid for qid in all_qids if _qid_parity(qid) == 0]
-    best_odd = (
-        max(candidates, key=lambda c: _subset_key(cand_scores[c], odd_qids))
-        if odd_qids
-        else candidates[0]
-    )
-    best_even = (
-        max(candidates, key=lambda c: _subset_key(cand_scores[c], even_qids))
-        if even_qids
-        else candidates[0]
-    )
-    best_all = max(candidates, key=lambda c: _subset_key(cand_scores[c], all_qids))
-
-    cv_per_query: dict[str, Mapping[str, float]] = {}
-    for qid in even_qids:
-        cv_per_query[qid] = cand_scores[best_odd][qid]
-    for qid in odd_qids:
-        cv_per_query[qid] = cand_scores[best_even][qid]
-    return cv_per_query, cand_scores[best_all], (best_odd, best_even, best_all)
+    cv_per_query, picks = select_two_fold(cand_scores, sorted(qrels))
+    best_odd, best_even, best_all = picks
+    cv_lines: list[str] = []
+    full_lines: list[str] = []
+    for q in queries:
+        if not q.answerable:
+            continue
+        chosen = best_even if _qid_parity(q.qid) == 1 else best_odd
+        cv_lines.extend(trec_lines(q.qid, cand_results[chosen][q.qid], "bm25f-exp-cv"))
+        full_lines.extend(trec_lines(q.qid, cand_results[best_all][q.qid], "bm25f-exp-full"))
+    return cv_per_query, cand_scores[best_all], picks, cv_lines, full_lines
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -175,12 +203,16 @@ def main(argv: list[str] | None = None) -> None:
         if qrels is not None:
             results[name] = evaluate(load_run(path), qrels, metrics=ABLATION_METRICS)
     if qrels is not None and args.bm25f_cv:
-        cv_pq, full_pq, (b_odd, b_even, b_all) = bm25f_two_fold_cv(
+        _, _, (b_odd, b_even, b_all), cv_lines, full_lines = bm25f_two_fold_cv(
             chunks, queries, qrels, args.expansions
         )
+        cv_path = write_run(cv_lines, args.out_dir / "bm25f-exp-cv.trec")
+        full_path = write_run(full_lines, args.out_dir / "bm25f-exp-full.trec")
+        print(f"bm25f-exp-cv: {len(cv_lines)} 行 → {cv_path}")
+        print(f"bm25f-exp-full: {len(full_lines)} 行 → {full_path}")
         print(f"bm25f-cv picks: odd->{b_odd} even->{b_even} full->{b_all}")
-        results["bm25f-exp-cv"] = cv_pq
-        results["bm25f-exp-full"] = full_pq
+        results["bm25f-exp-cv"] = evaluate(load_run(cv_path), qrels, metrics=ABLATION_METRICS)
+        results["bm25f-exp-full"] = evaluate(load_run(full_path), qrels, metrics=ABLATION_METRICS)
     if results:
         print(report(results))
 
