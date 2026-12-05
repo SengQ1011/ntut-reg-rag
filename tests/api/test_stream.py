@@ -15,7 +15,7 @@ from regrag.api import app as app_module
 from regrag.api.app import REQUEST_ID_HEADER, create_app
 from regrag.api.request_log import RequestLog
 from regrag.api.stream import CLIENT_CLOSED, Outcome, format_sse, stream_answer
-from regrag.llm.ollama import OllamaContextOverflowError, OllamaError
+from regrag.llm.ollama import OllamaContextOverflowError, OllamaError, OllamaUnavailableError
 from regrag.llm.parsing import LLMOutputError
 from regrag.schemas import Answer, RetrievalResult
 
@@ -74,9 +74,14 @@ def test_stream_validates_before_streaming(make_steps: MakeSteps, make_client: M
             },
         ),
         (
-            OllamaError("連不上 Ollama"),
+            OllamaUnavailableError("連不上 Ollama"),
             False,
             {"status": 503, "detail": "模型服務暫時無法使用，請稍後再試", "retryable": True},
+        ),
+        (
+            OllamaError("Ollama 回 HTTP 404：model not found"),
+            False,
+            {"status": 500, "detail": "模型服務發生錯誤，請通知管理員", "retryable": False},
         ),
         (
             RuntimeError("C:/secret/path 出錯"),

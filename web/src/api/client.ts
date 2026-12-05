@@ -7,7 +7,10 @@ import type { Answer, AskRequest, FeedbackRequest, RetrievalResult, StreamEvent 
 
 export const REQUEST_ID_HEADER = 'X-Request-ID'
 
-/** 沒有 error 事件可看時，用狀態碼判斷；要和 src/regrag/api/errors.py 的 retryable 一致 */
+/**
+ * 沒有 error 事件可看時，用狀態碼判斷；要和 src/regrag/api/errors.py 的 retryable 一致。
+ * 503 只代表模型服務連不到或逾時；模型沒 pull 等要人處理的錯誤是 500。
+ */
 const RETRYABLE_STATUSES: ReadonlySet<number> = new Set([502, 503])
 
 const MESSAGES = {
