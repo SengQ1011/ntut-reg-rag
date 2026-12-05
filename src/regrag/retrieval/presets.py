@@ -5,8 +5,8 @@
   search() 預設用這個。
 - baseline：kickoff 規定的對照組。漢字單字切分、不加詞庫、只索引條文內容。
 - bm25-exp、bm25-title、bm25-exp-title、bm25-maxp、bm25-rrf、bm25f、bm25f-exp、
-  bm25f-exp-rrf：消融實驗變體。列在 ABLATION_NAMES，不在 PRESET_NAMES 裡，
-  build_index.py 與 run_retrieval.py 的預設不受影響。
+  bm25f-exp-rrf、bm25-prf、bm25-unigram、bm25-fold：消融實驗變體。列在 ABLATION_NAMES，
+  不在 PRESET_NAMES 裡，build_index.py 與 run_retrieval.py 的預設不受影響。
 
 索引存成 JSON（index/{preset}.json），附「指紋」：索引用的文字（條文＋篇章名）、詞庫內容、
 斷詞設定與斷詞版本（bm25.TOKENIZER_VERSION）、k1、b

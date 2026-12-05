@@ -10,9 +10,10 @@ score(D, Q) = Σ_{q ∈ Q} idf(q) · tf(q,D)·(k1+1) / (tf(q,D) + k1·(1 − b +
 IDF 用 ln((N − df + 0.5)/(df + 0.5) + 1)：恆為正，不會像課本 Robertson IDF
 在 df > N/2 時變負數而需要另設下限。查詢詞重複出現時每次都算。
 
-另提供三種詞法檢索變體：ParagraphMaxPRetriever（依換行拆項取最高項分數）、
-RRFRetriever（以 Reciprocal Rank Fusion 融合多個檢索器排名）與
-BM25FRetriever（各欄位分開正規化後合併計分）。
+另提供 5 種詞法檢索變體：ParagraphMaxPRetriever（依換行拆項取最高項分數）、
+RRFRetriever（以 Reciprocal Rank Fusion 融合多個檢索器排名）、
+BM25FRetriever（各欄位分開正規化後合併計分）、PRFRetriever（偽相關回饋）、
+FoldRetriever（同文降到尾端），以及查詢端 unigram_weight 降權。
 """
 
 import math
