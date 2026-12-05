@@ -216,13 +216,15 @@ class BM25Retriever:
             for r, (i, s) in enumerate(top_k(scores, k), start=1)
         ]
 
-    def query_terms(self, query: str, tokens: list[str] | None = None) -> list[QueryTerm]:
-        """查詢實際拿去算分的詞，照第一次出現的順序去重。tokens：已算好的 query_tokens(query)。
+    def query_terms(self, query: str) -> list[QueryTerm]:
+        """查詢實際拿去算分的詞，照第一次出現的順序去重。
 
         source 的判斷：原始查詢（不經 query_expander）斷詞就有的詞算 query，其餘算 synonym。
         """
-        if tokens is None:
-            tokens = self.query_tokens(query)
+        return self._query_terms(query, self.query_tokens(query))
+
+    def _query_terms(self, query: str, tokens: list[str]) -> list[QueryTerm]:
+        """tokens 必須是 query_tokens(query) 的結果；只給 _search() 用，省掉重複斷詞。"""
         original = set(self.tokenizer(query))
         n_docs = self.index.n_docs
         terms = []
@@ -249,7 +251,7 @@ class BM25Retriever:
         """search() 與模組層 search() 共用；start 由呼叫端量，模組層要把載入索引算進去。"""
         tokens = self.query_tokens(query)
         hits = self._rank_tokens(tokens, k)
-        terms = self.query_terms(query, tokens)
+        terms = self._query_terms(query, tokens)
         latency_ms = (time.perf_counter() - start) * 1000
         return RetrievalResult(
             query=query, retriever="bm25", hits=hits, query_terms=terms, latency_ms=latency_ms

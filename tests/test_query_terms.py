@@ -39,6 +39,7 @@ def test_kinds(retriever: BM25Retriever):
     assert terms["被當"].kind == "bigram"
     assert terms["加退選"].kind == "lexicon"
     assert terms["toeic"].kind == "ascii"  # normalize 後的詞：全形轉半形、轉小寫
+    assert lx.MIN_TERM_LEN == 3  # term_kind 照長度分 lexicon；詞庫門檻改了要一起改
 
 
 def test_expanded_terms_marked_synonym(retriever: BM25Retriever):
@@ -119,3 +120,8 @@ def test_old_result_without_query_terms_still_loads(retriever: BM25Retriever):
     data = retriever.search("學生").model_dump(mode="json")
     del data["query_terms"]
     assert RetrievalResult.model_validate(data).query_terms == []
+
+
+def test_query_terms_method_matches_search(retriever: BM25Retriever):
+    query = "被當了加退選"
+    assert retriever.query_terms(query) == retriever.search(query).query_terms
