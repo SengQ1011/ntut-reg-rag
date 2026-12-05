@@ -76,3 +76,23 @@ describe('saveHistory / loadHistory', () => {
     expect(() => saveHistory([])).not.toThrow()
   })
 })
+
+describe('saveHistory / loadHistory program', () => {
+  it('round-trips the chosen program and options', () => {
+    const chosen: Turn = { ...turn('a'), program: '大學部', options: ['大學部', '研究所'] }
+    saveHistory([chosen])
+    expect(loadHistory()).toEqual([{ ...chosen, restored: true }])
+  })
+
+  it('loads turns saved before programs existed', () => {
+    saveHistory([turn('a')])
+    expect(loadHistory()[0]).not.toHaveProperty('program')
+  })
+
+  it('drops everything when program has the wrong shape', () => {
+    saveHistory([turn('a')])
+    const saved = JSON.parse(window.localStorage.getItem(HISTORY_KEY) ?? '[]') as object[]
+    window.localStorage.setItem(HISTORY_KEY, JSON.stringify([{ ...saved[0], options: [1] }]))
+    expect(loadHistory()).toEqual([])
+  })
+})

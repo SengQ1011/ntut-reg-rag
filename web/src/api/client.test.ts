@@ -170,3 +170,29 @@ describe('sendFeedback', () => {
     await expect(sendFeedback({ request_id: RID, rating: 'up' })).rejects.toBeInstanceOf(ApiError)
   })
 })
+
+describe('askStream clarify', () => {
+  it('yields clarify and stops, without an answer', async () => {
+    mockFetch(
+      sse(
+        ['retrieval', { request_id: RID, retrieval: fakeRetrieval }],
+        ['clarify', { request_id: RID, options: ['大學部', '研究所'] }],
+      ),
+    )
+
+    const events = await collect(askStream({ query: '學分', k: 5 }))
+
+    expect(events.at(-1)).toEqual({
+      type: 'clarify',
+      requestId: RID,
+      options: ['大學部', '研究所'],
+    })
+  })
+
+  it('sends the chosen program', async () => {
+    const fetchMock = mockFetch(sse(['answer', { request_id: RID, answer: fakeAnswer }]))
+    await collect(askStream({ query: '學分', k: 5, program: '五專部' }))
+    const init = fetchMock.mock.calls[0]?.at(1) as RequestInit | undefined
+    expect(JSON.parse(String(init?.body))).toEqual({ query: '學分', k: 5, program: '五專部' })
+  })
+})

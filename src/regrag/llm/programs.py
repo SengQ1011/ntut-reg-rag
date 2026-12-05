@@ -1,0 +1,133 @@
+"""學制：學則依學制分篇，沒指定學制的題目容易拿到別的學制的條文。
+
+只有學則分得出學制（chapter 是「第二篇 大學部 第一章 …」這種）。總則、學籍管理、附則
+和其他辦法對各學制都適用，篩選時一律保留。
+"""
+
+import re
+from dataclasses import dataclass
+from typing import Literal, get_args
+
+from regrag.schemas import Chunk, Hit, RetrievalResult
+
+Program = Literal["大學部", "進修部二年制", "進修部四年制", "研究所", "碩士在職專班", "五專部"]
+PROGRAMS: tuple[Program, ...] = get_args(Program)
+
+# 使用者選「各學制都看」：照沒有學制的方式回答，也不再反問
+ALL_PROGRAMS = "全部"
+ProgramChoice = Program | Literal["全部"]
+
+# 篇名 → 學制；篇名照學則原文（篇號後可能有多個空白）
+_PART = re.compile(r"^第\S+篇\s*(\S+)")
+_PART_NAMES: dict[str, Program] = {
+    "大學部": "大學部",
+    "進修部二年制": "進修部二年制",
+    "進修部四年制": "進修部四年制",
+    "研究所": "研究所",
+    "進修部研究所碩士在職專班": "碩士在職專班",
+    "五專部": "五專部",
+}
+
+# 問題裡的說法 → 可能的學制。長的先比對，比對到的字不再給短的用
+_KEYWORDS: dict[str, frozenset[Program]] = {
+    "進修部二年制": frozenset({"進修部二年制"}),
+    "進修部四年制": frozenset({"進修部四年制"}),
+    "碩士在職專班": frozenset({"碩士在職專班"}),
+    "在職專班": frozenset({"碩士在職專班"}),
+    "碩專": frozenset({"碩士在職專班"}),
+    "大學部": frozenset({"大學部"}),
+    "日間部": frozenset({"大學部"}),
+    "二年制": frozenset({"進修部二年制"}),
+    "二技": frozenset({"進修部二年制"}),
+    "五專": frozenset({"五專部"}),
+    "博士": frozenset({"研究所"}),
+    "研究所": frozenset({"研究所", "碩士在職專班"}),
+    "研究生": frozenset({"研究所", "碩士在職專班"}),
+    "碩士": frozenset({"研究所", "碩士在職專班"}),
+    "進修部": frozenset({"進修部二年制", "進修部四年制"}),
+    "四年制": frozenset({"大學部", "進修部四年制"}),
+    "四技": frozenset({"大學部", "進修部四年制"}),
+}
+_KEYWORD_RE = re.compile("|".join(sorted(_KEYWORDS, key=len, reverse=True)))
+
+
+@dataclass(frozen=True)
+class QueryPrograms:
+    """問題裡提到的學制。ambiguous：有說法對到不只一個學制（例如「研究生」），要再問。"""
+
+    programs: frozenset[Program]
+    ambiguous: bool
+
+
+def program_of(chunk: Chunk) -> Program | None:
+    """條文屬於哪個學制；不分學制的條文（含其他辦法）是 None。"""
+    match = _PART.match(chunk.chapter or "")
+    return _PART_NAMES.get(match.group(1)) if match else None
+
+
+def programs_in_query(query: str) -> QueryPrograms:
+    matched = [_KEYWORDS[m.group()] for m in _KEYWORD_RE.finditer(query)]
+    programs = frozenset().union(*matched)
+    return QueryPrograms(programs, any(len(group) > 1 for group in matched))
+
+
+def programs_in_hits(hits: list[Hit]) -> frozenset[Program]:
+    return frozenset(p for hit in hits if (p := program_of(hit.chunk)) is not None)
+
+
+def ordered(programs: frozenset[Program]) -> list[Program]:
+    """依學則的篇次排，畫面上的按鈕順序才固定。"""
+    return [p for p in PROGRAMS if p in programs]
+
+
+def keep_programs(result: RetrievalResult, programs: frozenset[Program], k: int) -> RetrievalResult:
+    """去掉其他學制的學則條文，取前 k 條並重新編 rank。不分學制的條文都保留。"""
+    kept = [hit for hit in result.hits if program_of(hit.chunk) in programs | {None}][:k]
+    hits = [hit.model_copy(update={"rank": rank}) for rank, hit in enumerate(kept, start=1)]
+    return result.model_copy(update={"hits": hits})
+
+
+@dataclass(frozen=True)
+class Clarification:
+    """先問使用者是哪個學制。options 依篇次排；畫面另外加「各學制都看」。"""
+
+    options: tuple[Program, ...]
+
+
+@dataclass(frozen=True)
+class Plan:
+    """檢索前就決定好的做法：filter 有值就照學制篩；ask 有值就直接問，不用看檢索結果。
+
+    兩者都沒有時，check_hits 決定要不要看前 k 條混了幾個學制再決定問不問。
+    search_query：實際拿去檢索、也交給模型的問題。
+    """
+
+    search_query: str
+    filter: frozenset[Program] | None = None
+    ask: frozenset[Program] | None = None
+    check_hits: bool = False
+
+
+def plan_for(query: str, program: ProgramChoice | None, clarify: bool) -> Plan:
+    """使用者選了學制就照選的；沒選時看問題怎麼寫。clarify=False 時不問也不自己篩。
+
+    選了學制時把學制名稱加在問題前面再檢索：條文常寫「碩士在職專班修業年限…」而不是
+    「研究生…」，只靠篩選，字面相近的別條會把它擠出前 k 條。模型也因此知道是哪個學制。
+    """
+    if program == ALL_PROGRAMS:
+        return Plan(query)
+    if program is not None:
+        return Plan(f"{program} {query}", filter=frozenset({program}))
+    if not clarify:
+        return Plan(query)
+    found = programs_in_query(query)
+    if not found.programs:
+        return Plan(query, check_hits=True)
+    if found.ambiguous:
+        return Plan(query, ask=found.programs)
+    return Plan(query, filter=found.programs)
+
+
+def needs_clarification(hits: list[Hit]) -> bool:
+    """前 k 條混了兩個以上學制的學則條文，回答很可能套錯學制。"""
+    return len(programs_in_hits(hits)) >= 2

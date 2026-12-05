@@ -1,5 +1,5 @@
 /** 對話存在 localStorage，只存完成的題。讀寫失敗就只留在記憶體，頁面不能壞。 */
-import type { Answer } from '@/api/types'
+import type { Answer, Program, ProgramChoice } from '@/api/types'
 
 import type { Turn } from './historyState'
 
@@ -12,6 +12,8 @@ interface SavedTurn {
   k: number
   requestId: string
   answer: Answer
+  program?: ProgramChoice
+  options?: Program[]
 }
 
 type Json = Record<string, unknown>
@@ -41,6 +43,16 @@ function isAnswer(value: unknown): value is Answer {
   )
 }
 
+/** 學制是畫面上的文字，形狀對就好；值不在清單裡也只是顯示出來。舊版存的沒有這兩欄。 */
+function isProgramInfo(value: Json): boolean {
+  const { program, options } = value
+  return (
+    (program === undefined || typeof program === 'string') &&
+    (options === undefined ||
+      (Array.isArray(options) && options.every((item) => typeof item === 'string')))
+  )
+}
+
 function isSavedTurn(value: unknown): value is SavedTurn {
   return (
     isObject(value) &&
@@ -48,18 +60,28 @@ function isSavedTurn(value: unknown): value is SavedTurn {
     typeof value.query === 'string' &&
     typeof value.k === 'number' &&
     typeof value.requestId === 'string' &&
-    isAnswer(value.answer)
+    isAnswer(value.answer) &&
+    isProgramInfo(value)
   )
 }
 
-function restore({ id, query, k, requestId, answer }: SavedTurn): Turn {
-  return { id, query, k, restored: true, state: { phase: 'done', query, k, requestId, answer } }
+function restore({ id, query, k, requestId, answer, program, options }: SavedTurn): Turn {
+  return {
+    id,
+    query,
+    k,
+    restored: true,
+    state: { phase: 'done', query, k, requestId, answer },
+    ...(program !== undefined && { program }),
+    ...(options !== undefined && { options }),
+  }
 }
 
 function toSaved(turn: Turn): SavedTurn[] {
   if (turn.state.phase !== 'done') return []
   const { requestId, answer } = turn.state
-  return [{ id: turn.id, query: turn.query, k: turn.k, requestId, answer }]
+  const { id, query, k, program, options } = turn
+  return [{ id, query, k, requestId, answer, program, options }]
 }
 
 function removeHistory(): void {

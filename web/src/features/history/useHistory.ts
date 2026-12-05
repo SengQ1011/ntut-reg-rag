@@ -1,9 +1,18 @@
 import { useCallback, useEffect, useReducer, useRef } from 'react'
 
 import { ApiError, askStream } from '@/api/client'
+import type { AskRequest, ProgramChoice } from '@/api/types'
 import { newId } from '@/lib/id'
 
-import { canRetry, historyReducer, initialHistory, isInFlight, type Turn } from './historyState'
+import {
+  canChoose,
+  canRechoose,
+  canRetry,
+  historyReducer,
+  initialHistory,
+  isInFlight,
+  type Turn,
+} from './historyState'
 import { loadHistory, saveHistory } from './storage'
 
 export type AskFn = typeof askStream
@@ -32,12 +41,14 @@ export function useHistory(askFn: AskFn = askStream) {
   const savedKeyRef = useRef(doneKey(turns))
 
   const run = useCallback(
-    async (id: string, query: string, k: number) => {
+    async (id: string, query: string, k: number, program?: ProgramChoice) => {
       controllerRef.current?.abort()
       const controller = new AbortController()
       controllerRef.current = controller
+      // 沒選學制就不帶，由後端判斷要不要先問
+      const request: AskRequest = program ? { query, k, program } : { query, k }
       try {
-        for await (const event of askFn({ query, k }, controller.signal)) {
+        for await (const event of askFn(request, controller.signal)) {
           if (controller.signal.aborted) return
           dispatch({ type: 'event', id, event })
         }
@@ -65,9 +76,26 @@ export function useHistory(askFn: AskFn = askStream) {
       const last = turns.at(-1)
       if (!last || !canRetry(turns, id)) return
       dispatch({ type: 'retry', id, now: Date.now() })
-      void run(id, last.query, last.k)
+      void run(id, last.query, last.k, last.program)
     },
     [run, turns],
+  )
+
+  const choose = useCallback(
+    (id: string, program: ProgramChoice) => {
+      const last = turns.at(-1)
+      if (!last || !canChoose(turns, id)) return
+      dispatch({ type: 'choose', id, program, now: Date.now() })
+      void run(id, last.query, last.k, program)
+    },
+    [run, turns],
+  )
+
+  const rechoose = useCallback(
+    (id: string) => {
+      if (canRechoose(turns, id)) dispatch({ type: 'rechoose', id })
+    },
+    [turns],
   )
 
   const clear = useCallback(() => dispatch({ type: 'clear' }), [])
@@ -96,6 +124,8 @@ export function useHistory(askFn: AskFn = askStream) {
     canUndo: cleared !== null,
     ask,
     retry,
+    choose,
+    rechoose,
     clear,
     undo,
   }
