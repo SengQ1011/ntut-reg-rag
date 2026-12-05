@@ -3,7 +3,7 @@
  * React 那層（useHistory）只負責送請求與 dispatch。
  */
 import type { ApiError } from '@/api/client'
-import type { StreamEvent } from '@/api/types'
+import type { Program, ProgramChoice, StreamEvent } from '@/api/types'
 import { askReducer, initialAskState, type AskState } from '@/features/ask/askState'
 
 export interface AbortedState {
@@ -21,6 +21,10 @@ export interface Turn {
   state: TurnState
   /** 從 localStorage 還原的 */
   restored: boolean
+  /** 反問後使用者選的學制；沒問過就沒有 */
+  program?: ProgramChoice
+  /** 上次反問的選項，「重新選」時再列一次 */
+  options?: Program[]
 }
 
 export interface HistoryState {
@@ -34,6 +38,8 @@ export interface HistoryState {
 export type HistoryAction =
   | { type: 'ask'; id: string; query: string; k: number; now: number }
   | { type: 'retry'; id: string; now: number }
+  | { type: 'choose'; id: string; program: ProgramChoice; now: number }
+  | { type: 'rechoose'; id: string }
   | { type: 'event'; id: string; event: StreamEvent }
   | { type: 'fail'; id: string; error: ApiError }
   | { type: 'clear' }
@@ -54,6 +60,24 @@ export function canRetry(turns: Turn[], id: string): boolean {
   return last?.id === id && last.state.phase === 'error' && last.state.error.retryable
 }
 
+/** 只有最後一題、正在問學制時才能選。 */
+export function canChoose(turns: Turn[], id: string): boolean {
+  const last = turns.at(-1)
+  return last?.id === id && last.state.phase === 'clarify'
+}
+
+/** 最後一題選過學制、而且不在生成中，才能重新選。 */
+export function canRechoose(turns: Turn[], id: string): boolean {
+  const last = turns.at(-1)
+  return (
+    last?.id === id &&
+    last.program !== undefined &&
+    last.options !== undefined &&
+    !isInFlight(last) &&
+    last.state.phase !== 'clarify'
+  )
+}
+
 function startState(query: string, k: number, now: number): TurnState {
   return askReducer(initialAskState, { type: 'start', query, k, now }) as TurnState
 }
@@ -68,6 +92,39 @@ function ask(state: HistoryState, action: Extract<HistoryAction, { type: 'ask' }
   const turn: Turn = { id, query, k, state: startState(query, k, now), restored: false }
   // 還能復原時送出新問題，視同清除生效
   return { ...state, turns: [...state.turns.map(abort), turn], cleared: null }
+}
+
+function choose(
+  state: HistoryState,
+  { id, program, now }: Extract<HistoryAction, { type: 'choose' }>,
+): HistoryState {
+  if (!canChoose(state.turns, id)) return state
+  return {
+    ...state,
+    turns: replaceTurn(state.turns, id, (turn) => ({
+      ...turn,
+      program,
+      options: turn.state.phase === 'clarify' ? turn.state.options : turn.options,
+      state: startState(turn.query, turn.k, now),
+    })),
+  }
+}
+
+function rechoose(state: HistoryState, id: string): HistoryState {
+  if (!canRechoose(state.turns, id)) return state
+  return {
+    ...state,
+    turns: replaceTurn(state.turns, id, ({ program: _program, ...turn }) => ({
+      ...turn,
+      state: {
+        phase: 'clarify',
+        query: turn.query,
+        k: turn.k,
+        retrieval: null,
+        options: turn.options ?? [],
+      },
+    })),
+  }
 }
 
 function replaceTurn(turns: Turn[], id: string, next: (turn: Turn) => Turn): Turn[] {
@@ -103,6 +160,10 @@ export function historyReducer(state: HistoryState, action: HistoryAction): Hist
           state: startState(turn.query, turn.k, action.now),
         })),
       }
+    case 'choose':
+      return choose(state, action)
+    case 'rechoose':
+      return rechoose(state, action.id)
     case 'event':
     case 'fail':
       return progress(state, action)

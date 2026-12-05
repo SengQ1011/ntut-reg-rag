@@ -3,7 +3,14 @@
  * 狀態碼的意義見 src/regrag/api/errors.py；status 0 代表沒拿到伺服器的回應（斷線等）。
  */
 import { parseSse, type SseMessage } from './sse'
-import type { Answer, AskRequest, FeedbackRequest, RetrievalResult, StreamEvent } from './types'
+import type {
+  Answer,
+  AskRequest,
+  FeedbackRequest,
+  Program,
+  RetrievalResult,
+  StreamEvent,
+} from './types'
 
 export const REQUEST_ID_HEADER = 'X-Request-ID'
 
@@ -90,7 +97,7 @@ async function* readEvents(
 }
 
 /**
- * 問一題：先交出檢索結果，再交出回答。中途失敗丟 ApiError；被 signal 取消時丟 AbortError。
+ * 問一題：先交出檢索結果，再交出回答或反問（要先選學制）。中途失敗丟 ApiError；被 signal 取消時丟 AbortError。
  */
 export async function* askStream(
   request: AskRequest,
@@ -109,6 +116,10 @@ export async function* askStream(
     } else if (message.event === 'answer') {
       const { request_id, answer } = data as { request_id: string; answer: Answer }
       yield { type: 'answer', requestId: request_id, answer }
+      return
+    } else if (message.event === 'clarify') {
+      const { request_id, options } = data as { request_id: string; options: Program[] }
+      yield { type: 'clarify', requestId: request_id, options }
       return
     } else if (message.event === 'error') {
       const { status, detail, retryable, request_id } = data as ErrorEventData

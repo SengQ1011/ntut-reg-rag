@@ -6,7 +6,7 @@ import { Header } from '@/components/Header'
 import { Toast, UndoToast } from '@/components/Toast'
 import { useToast } from '@/components/useToast'
 import { AskForm } from '@/features/ask/AskForm'
-import { canRetry } from '@/features/history/historyState'
+import { canChoose, canRechoose, canRetry } from '@/features/history/historyState'
 import { useClearAnimation } from '@/features/history/useClearAnimation'
 import { useHistory } from '@/features/history/useHistory'
 import { Hero } from '@/features/home/Hero'
@@ -26,7 +26,8 @@ const PLACEHOLDER_NEXT = '新問題請寫完整，我不會記得上一題'
 
 /** debug：顯示 k 值、檢索分數、模型與 request ID 等開發用資訊（見 lib/debug.ts） */
 export default function App({ debug = false }: { debug?: boolean }) {
-  const { turns, expandedTurnId, busy, canUndo, ask, retry, clear, undo } = useHistory()
+  const { turns, expandedTurnId, busy, canUndo, ask, retry, choose, rechoose, clear, undo } =
+    useHistory()
   const toast = useToast()
   const [docsOpener, setDocsOpener] = useState<HTMLElement | null>(null)
   const scrollerRef = useRef<HTMLDivElement>(null)
@@ -88,6 +89,10 @@ export default function App({ debug = false }: { debug?: boolean }) {
                 index={index}
                 expandFirst={turn.id === expandedTurnId}
                 onRetry={canRetry(turns, turn.id) ? () => retry(turn.id) : undefined}
+                onChoose={
+                  canChoose(turns, turn.id) ? (program) => choose(turn.id, program) : undefined
+                }
+                onRechoose={canRechoose(turns, turn.id) ? () => rechoose(turn.id) : undefined}
                 onToast={toast.show}
                 onShowRegulations={setDocsOpener}
                 debug={debug}

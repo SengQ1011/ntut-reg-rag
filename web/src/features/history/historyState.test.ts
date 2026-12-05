@@ -5,6 +5,8 @@ import { fakeAnswer, fakeRetrieval } from '@/api/fixtures'
 import type { Answer } from '@/api/types'
 
 import {
+  canChoose,
+  canRechoose,
   canRetry,
   historyReducer,
   initialHistory,
@@ -125,5 +127,64 @@ describe('expandedTurnId', () => {
       state,
     )
     expect(later.expandedTurnId).toBe('b')
+  })
+})
+
+describe('historyReducer clarify', () => {
+  const clarified = (id: string): HistoryAction => ({
+    type: 'event',
+    id,
+    event: { type: 'clarify', requestId: RID, options: ['大學部', '研究所'] },
+  })
+  const choose = (id: string, now = 2000): HistoryAction => ({
+    type: 'choose',
+    id,
+    program: '大學部',
+    now,
+  })
+
+  it('stops at clarify, keeps the retrieval and is not in flight', () => {
+    const state = run(ask('a'), retrieved('a'), clarified('a'))
+    const turn = state.turns[0]!
+    expect(turn.state).toMatchObject({ phase: 'clarify', retrieval: fakeRetrieval })
+    expect(canChoose(state.turns, 'a')).toBe(true)
+  })
+
+  it('choosing restarts the same turn and remembers the program and options', () => {
+    const state = run(ask('a'), retrieved('a'), clarified('a'), choose('a'))
+    const turn = state.turns[0]!
+    expect(turn.state).toMatchObject({ phase: 'retrieving', startedAt: 2000 })
+    expect(turn.program).toBe('大學部')
+    expect(turn.options).toEqual(['大學部', '研究所'])
+    expect(state.turns).toHaveLength(1)
+  })
+
+  it('cannot choose on an earlier turn after a new question', () => {
+    const state = run(ask('a'), retrieved('a'), clarified('a'), ask('b'))
+    expect(phases(state)).toEqual(['clarify', 'retrieving']) // 不是進行中，不會被標成已中止
+    expect(canChoose(state.turns, 'a')).toBe(false)
+    expect(historyReducer(state, choose('a'))).toBe(state)
+  })
+
+  it('rechoose goes back to clarify with the old options once the answer is done', () => {
+    const answeredState = run(ask('a'), retrieved('a'), clarified('a'), choose('a'), answered('a'))
+    expect(canRechoose(answeredState.turns, 'a')).toBe(true)
+
+    const state = historyReducer(answeredState, { type: 'rechoose', id: 'a' })
+
+    const turn = state.turns[0]!
+    expect(turn.state).toMatchObject({
+      phase: 'clarify',
+      options: ['大學部', '研究所'],
+    })
+    expect(turn.program).toBeUndefined()
+  })
+
+  it('cannot rechoose while generating or when no program was chosen', () => {
+    const generating = run(ask('a'), retrieved('a'), clarified('a'), choose('a'), retrieved('a'))
+    expect(canRechoose(generating.turns, 'a')).toBe(false)
+    const plain = run(ask('a'), retrieved('a'), answered('a'))
+    expect(canRechoose(plain.turns, 'a')).toBe(false)
+    expect(historyReducer(plain, { type: 'rechoose', id: 'a' })).toBe(plain)
   })
 })

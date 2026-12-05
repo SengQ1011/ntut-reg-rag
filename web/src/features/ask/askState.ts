@@ -1,9 +1,10 @@
 /**
  * 一次提問的狀態機：idle → retrieving → generating → done，任何一步都可能 → error。
+ * 各學制規定不同時 generating → clarify：先問學制，選了之後由上一層用新的 start 重送。
  * 純函式、不改舊狀態；React 那層（useAsk）只負責送請求與 dispatch。
  */
 import type { ApiError } from '@/api/client'
-import type { Answer, RetrievalResult, StreamEvent } from '@/api/types'
+import type { Answer, Program, RetrievalResult, StreamEvent } from '@/api/types'
 
 interface Asked {
   query: string
@@ -20,6 +21,11 @@ export type AskState =
       retrieval: RetrievalResult
     })
   | (Asked & { phase: 'done'; requestId: string; answer: Answer })
+  | (Asked & {
+      phase: 'clarify'
+      retrieval: RetrievalResult | null
+      options: Program[]
+    })
   | (Asked & { phase: 'error'; retrieval: RetrievalResult | null; error: ApiError })
 
 export type AskAction =
@@ -53,6 +59,16 @@ export function askReducer(state: AskState, action: AskAction): AskState {
       startedAt: state.startedAt,
       requestId: event.requestId,
       retrieval: event.retrieval,
+    }
+  }
+  if (event.type === 'clarify') {
+    const retrieval = state.phase === 'generating' ? state.retrieval : null
+    return {
+      phase: 'clarify',
+      query,
+      k,
+      retrieval,
+      options: event.options,
     }
   }
   return { phase: 'done', query, k, requestId: event.requestId, answer: event.answer }

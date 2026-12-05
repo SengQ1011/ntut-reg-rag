@@ -153,3 +153,49 @@ describe('useHistory', () => {
     expect(result.current.turns.map((turn) => turn.query)).toEqual(['新題'])
   })
 })
+
+describe('useHistory clarify', () => {
+  const clarifyEvent: StreamEvent = {
+    type: 'clarify',
+    requestId: RID,
+    options: ['大學部', '研究所'],
+  }
+
+  it('choosing a program resends the same question with it, and retry keeps it', async () => {
+    const first = fakeAsk([retrievalEvent, clarifyEvent])
+    const { result, rerender } = renderWith(first.fn)
+    act(() => result.current.ask('學分', 5))
+    await waitFor(() => expect(phases(result)).toEqual(['clarify']))
+    expect(first.calls[0]?.request).toEqual({ query: '學分', k: 5 })
+
+    const second = fakeAsk([retrievalEvent, new ApiError(503, '模型服務暫時無法使用', true, RID)])
+    rerender({ ask: second.fn })
+    const id = result.current.turns[0]!.id
+    act(() => result.current.choose(id, '大學部'))
+    await waitFor(() => expect(phases(result)).toEqual(['error']))
+    expect(second.calls[0]?.request).toEqual({ query: '學分', k: 5, program: '大學部' })
+
+    const third = fakeAsk([retrievalEvent, answerEvent])
+    rerender({ ask: third.fn })
+    act(() => result.current.retry(id))
+    await waitFor(() => expect(phases(result)).toEqual(['done']))
+    expect(third.calls[0]?.request).toEqual({ query: '學分', k: 5, program: '大學部' })
+    expect(window.localStorage.getItem(HISTORY_KEY)).toContain('大學部')
+  })
+
+  it('rechoose shows the options again without sending a request', async () => {
+    const { fn, calls } = fakeAsk([retrievalEvent, clarifyEvent])
+    const { result, rerender } = renderWith(fn)
+    act(() => result.current.ask('學分', 5))
+    await waitFor(() => expect(phases(result)).toEqual(['clarify']))
+    rerender({ ask: fakeAsk([retrievalEvent, answerEvent]).fn })
+    const id = result.current.turns[0]!.id
+    act(() => result.current.choose(id, '全部'))
+    await waitFor(() => expect(phases(result)).toEqual(['done']))
+
+    act(() => result.current.rechoose(id))
+
+    expect(phases(result)).toEqual(['clarify'])
+    expect(calls).toHaveLength(1)
+  })
+})
