@@ -7,15 +7,17 @@ import logging
 import os
 import time
 import uuid
-from collections.abc import Awaitable, Callable, Iterator
+from collections.abc import Awaitable, Callable, Generator, Iterator
 from pathlib import Path
 from typing import Any, get_args
 
+import anyio
 from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.responses import StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
-from starlette.background import BackgroundTask
+from starlette.concurrency import run_in_threadpool
+from starlette.types import Receive, Scope, Send
 
 from regrag import llm
 from regrag.api.errors import classify, error_info
@@ -38,6 +40,27 @@ STATIC_DIR = Path(__file__).parent / "static"
 REQUEST_ID_HEADER = "X-Request-ID"
 
 StepsFn = Callable[[str, int], Iterator[Step]]
+
+
+class ClosingStreamingResponse(StreamingResponse):
+    """回應結束時一定關掉同步串流，讓 stream_answer 馬上記下結果，不用等 GC。
+
+    使用者中途離開時 Starlette 只是不再取值，不會關 generator。也不能交給 background：
+    ASGI spec 2.4 起斷線改成丟 ClientDisconnect，background 不會執行。
+    """
+
+    def __init__(self, content: Generator[str, None, None], **kwargs: Any) -> None:
+        super().__init__(content, **kwargs)
+        self._events = content
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        try:
+            await super().__call__(scope, receive, send)
+        finally:
+            # 走到這裡時取值的執行緒已經跑完（取消會等它），generator 停在 yield，可以安全關掉。
+            # 斷線時這裡多半已被取消，不擋住取消的話 await 會立刻中斷，close 根本沒跑
+            with anyio.CancelScope(shield=True):
+                await run_in_threadpool(self._events.close)
 
 
 class AskRequest(BaseModel):
@@ -156,14 +179,11 @@ def create_app(
             log_outcome("/ask/stream", req, request_id, started, outcome)
 
         events = stream_answer(run_steps(req.query, req.k), request_id, on_done)
-        # 同步 iterator 在 thread pool 逐步取值，不會卡住 event loop。
-        # 使用者中途離開時 Starlette 只是不再取值，不會關 generator；
-        # 回應結束後由 background 關掉它，stream_answer 才會馬上記 499，不用等 GC
-        return StreamingResponse(
+        # 同步 iterator 在 thread pool 逐步取值，不會卡住 event loop
+        return ClosingStreamingResponse(
             events,
             media_type="text/event-stream",
             headers={"Cache-Control": "no-cache"},
-            background=BackgroundTask(events.close),
         )
 
     @app.post("/feedback", status_code=204)
