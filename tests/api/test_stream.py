@@ -1,6 +1,7 @@
 """POST /ask/stream：SSE 依序送 retrieval → answer；失敗送 error。"""
 
 import asyncio
+import contextlib
 import json
 import threading
 from collections.abc import Callable
@@ -8,6 +9,7 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
+from starlette.requests import ClientDisconnect
 
 from regrag.api import app as app_module
 from regrag.api.app import REQUEST_ID_HEADER, create_app
@@ -153,7 +155,12 @@ def test_answer_not_delivered_logs_client_closed(
     assert outcomes[0].answer == answer  # 留著，才知道生出了什麼卻沒送到
 
 
+# 2.3 是現在的 uvicorn：斷線由 receive 收到 http.disconnect 得知。
+# 2.4 起改成 send 丟 OSError、Starlette 轉成 ClientDisconnect，回應的 background 不會執行；
+# 兩條路都要測，升級 uvicorn 後才不會悄悄退回等 GC 才記 499
+@pytest.mark.parametrize("spec_version", ["2.3", "2.4"])
 def test_client_leaving_while_generating_logs_client_closed(
+    spec_version: str,
     retrieval: RetrievalResult,
     answer: Answer,
     log_dir,
@@ -181,7 +188,7 @@ def test_client_leaving_while_generating_logs_client_closed(
     body = json.dumps({"query": "選課"}).encode()
     scope = {
         "type": "http",
-        "asgi": {"version": "3.0", "spec_version": "2.3"},  # 和 uvicorn 相同
+        "asgi": {"version": "3.0", "spec_version": spec_version},
         "http_version": "1.1",
         "method": "POST",
         "scheme": "http",
@@ -208,16 +215,22 @@ def test_client_leaving_while_generating_logs_client_closed(
             return {"type": "http.disconnect"}
 
         async def send(message: dict) -> None:
+            if client_left.is_set() and spec_version == "2.4":
+                raise OSError("client disconnected")
             if b"event: retrieval" in message.get("body", b""):
                 sent_retrieval.set()
+                if spec_version == "2.4":
+                    client_left.set()  # 2.4 不會再呼叫 receive，在這裡讓使用者離開
 
-        await app(scope, receive, send)
+        # 2.4 斷線會往外丟（經過 middleware 是 OSError，沒經過是 ClientDisconnect），uvicorn 會接住
+        with contextlib.suppress(OSError, ClientDisconnect):
+            await app(scope, receive, send)
 
     asyncio.run(run())
     assert held  # 確定走的是 /ask/stream
     (record,) = read_log()
     assert record["status"] == CLIENT_CLOSED
-    assert "answer" in record  # 生出了什麼卡沒送到，也留著
+    assert "answer" in record  # 生出了什麼卻沒送到，也留著
 
 
 def test_closing_stream_early_logs_client_closed(
