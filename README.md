@@ -39,27 +39,12 @@ uv run --env-file .env python -m regrag.api   # 用 Gemini
 
 看到 `Uvicorn running on http://127.0.0.1:8000` 後，用瀏覽器開 <http://127.0.0.1:8000>。按 Ctrl+C 關閉。
 
-可以試的問題：
-
-| 問題 | 會看到 |
-|---|---|
-| 學生最多可以休學幾年？ | 回答與 1 條引用 |
-| 申請抵免學分有什麼規定？ | 較長的回答、多條引用 |
-| 學餐的營業時間是幾點？ | 拒答，可以打開「收錄的法規」 |
-
 要注意的地方：
 
-- **第一題比較慢**：模型要先載入，Ollama 可能要等 30–60 秒，之後每題約 3–8 秒。
+- **第一題比較慢**：要等模型載入。
 - **8000 埠被佔用**（啟動時出現 `error while attempting to bind`）：換一個埠，例如 PowerShell `$env:REGRAG_PORT="8010"`、bash `REGRAG_PORT=8010 uv run python -m regrag.api`，再開 <http://127.0.0.1:8010>。
 - **索引**：第一次提問時會自己建，不用先跑 `build_index.py`。`data/chunks.jsonl` 更新後也會自動重建。
 - **Ollama 沒開**：網頁會顯示「模型服務暫時無法使用」，打開 Ollama 後按「重試」就好。
-- **歷史對話**存在瀏覽器的 localStorage，按右上角「清除紀錄」可以清掉。
-- 網址加 `?debug`（例如 <http://127.0.0.1:8000/?debug>）會顯示檢索分數、模型與 request ID。
-- 改前端程式時用開發模式，改了會自動更新：API 開著，另開一個終端機 `cd web && npm run dev`，開它印出的網址（通常是 <http://localhost:5173>）。API 不在 8000 的話，先設 `REGRAG_API=http://127.0.0.1:8010`。
-
-**請 AI agent 幫忙開**：把這段貼給它。
-
-> 請照 README.md 的「開網頁」一節，在這台電腦把北科校規問答網頁開起來：裝好需要的套件，build 網頁，在背景啟動 API，確認首頁能打開、問「學生最多可以休學幾年？」能拿到附引用的回答，最後告訴我網址。8000 埠被佔用就換一個埠。不要改 repo 裡的任何檔案，也不要 commit。
 
 ## 環境變數
 
