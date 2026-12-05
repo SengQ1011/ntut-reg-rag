@@ -9,9 +9,9 @@ from fastapi.testclient import TestClient
 
 from regrag.api.app import create_app
 from regrag.api.request_log import RequestLog
+from regrag.llm import Step
+from regrag.llm.programs import Clarification, ProgramChoice
 from regrag.schemas import Answer, Citation, RetrievalResult
-
-Step = RetrievalResult | Answer
 
 
 def build_answer(retrieval: RetrievalResult, query: str) -> Answer:
@@ -39,6 +39,8 @@ class FakeSteps:
 
     error 給了就丟：fail_after_retrieval=False 時一開始就丟（例如連不上模型），
     True 時先交出檢索結果再丟（例如 LLM 輸出壞掉）。
+    clarification 給了，而且呼叫端要求反問時，交出它代替回答。
+    calls 記 (query, k)；學制與要不要反問另外記在 programs。
     """
 
     def __init__(
@@ -46,19 +48,28 @@ class FakeSteps:
         retrieval: RetrievalResult,
         error: Exception | None = None,
         fail_after_retrieval: bool = False,
+        clarification: Clarification | None = None,
     ) -> None:
         self.retrieval = retrieval
         self.error = error
         self.fail_after_retrieval = fail_after_retrieval
+        self.clarification = clarification
         self.calls: list[tuple[str, int]] = []
+        self.programs: list[tuple[ProgramChoice | None, bool]] = []
 
-    def __call__(self, query: str, k: int) -> Iterator[Step]:
+    def __call__(
+        self, query: str, k: int, program: ProgramChoice | None = None, clarify: bool = False
+    ) -> Iterator[Step]:
         self.calls.append((query, k))
+        self.programs.append((program, clarify))
         if self.error is not None and not self.fail_after_retrieval:
             raise self.error
         yield self.retrieval
         if self.error is not None:
             raise self.error
+        if clarify and self.clarification is not None:
+            yield self.clarification
+            return
         yield build_answer(self.retrieval, query)
 
 
@@ -68,8 +79,12 @@ MakeClient = Callable[..., TestClient]
 
 @pytest.fixture
 def make_steps(retrieval: RetrievalResult) -> MakeSteps:
-    def _make(error: Exception | None = None, fail_after_retrieval: bool = False) -> FakeSteps:
-        return FakeSteps(retrieval, error, fail_after_retrieval)
+    def _make(
+        error: Exception | None = None,
+        fail_after_retrieval: bool = False,
+        clarification: Clarification | None = None,
+    ) -> FakeSteps:
+        return FakeSteps(retrieval, error, fail_after_retrieval, clarification)
 
     return _make
 

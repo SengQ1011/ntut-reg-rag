@@ -108,6 +108,11 @@ export interface components {
        * @default 5
        */
       k: number
+      /** Program */
+      program?:
+        | ('大學部' | '進修部二年制' | '進修部四年制' | '研究所' | '碩士在職專班' | '五專部')
+        | '全部'
+        | null
       /** Query */
       query: string
     }

@@ -25,6 +25,7 @@ from regrag.api.feedback import FeedbackRequest
 from regrag.api.request_log import RequestLog
 from regrag.api.stream import Outcome, Step, stream_answer
 from regrag.llm.backends import Backend
+from regrag.llm.programs import Clarification, ProgramChoice
 from regrag.schemas import Answer, RetrievalResult
 
 logger = logging.getLogger(__name__)
@@ -39,7 +40,8 @@ STATIC_DIR = Path(__file__).parent / "static"
 # 每個回應都帶；前端顯示錯誤時一起顯示，回報問題時拿它 grep request log
 REQUEST_ID_HEADER = "X-Request-ID"
 
-StepsFn = Callable[[str, int], Iterator[Step]]
+# (query, k, program, clarify)：/ask 不反問（回應一定是 Answer），/ask/stream 會
+StepsFn = Callable[[str, int, ProgramChoice | None, bool], Iterator[Step]]
 
 
 class ClosingStreamingResponse(StreamingResponse):
@@ -70,6 +72,8 @@ class AskRequest(BaseModel):
 
     query: str = Field(min_length=1, max_length=MAX_QUERY_CHARS)
     k: int = Field(default=5, ge=1, le=MAX_K)
+    # 使用者在反問時選的學制；「全部」代表各學制都看。沒給時由後端判斷要不要先問
+    program: ProgramChoice | None = None
 
 
 def backend_from_env() -> Backend:
@@ -81,8 +85,8 @@ def backend_from_env() -> Backend:
 
 
 def _default_steps_fn(backend: Backend) -> StepsFn:
-    def run(query: str, k: int) -> Iterator[Step]:
-        return llm.answer_steps(query, k=k, backend=backend)
+    def run(query: str, k: int, program: ProgramChoice | None, clarify: bool) -> Iterator[Step]:
+        return llm.answer_steps(query, k=k, backend=backend, program=program, clarify=clarify)
 
     return run
 
@@ -131,6 +135,7 @@ def create_app(
             "endpoint": endpoint,
             "query": req.query,
             "k": req.k,
+            "program": req.program,
             "status": outcome.status,
             "duration_ms": round((time.perf_counter() - started) * 1000, 1),
         }
@@ -140,6 +145,8 @@ def create_app(
             record["answer"] = outcome.answer.model_dump(mode="json")
         elif outcome.retrieval is not None:
             record["retrieval"] = outcome.retrieval.model_dump(mode="json")
+        if outcome.clarification is not None:
+            record["clarify"] = list(outcome.clarification.options)
         if outcome.error is not None:
             record["error"] = error_info(outcome.error)
         request_log.write(record)
@@ -154,9 +161,11 @@ def create_app(
         request_id, started = request.state.request_id, time.perf_counter()
         retrieval: RetrievalResult | None = None
         try:
-            for step in run_steps(req.query, req.k):
+            for step in run_steps(req.query, req.k, req.program, False):
                 if isinstance(step, RetrievalResult):
                     retrieval = step
+                elif isinstance(step, Clarification):
+                    raise RuntimeError("/ask 不反問，answer_steps 卻交出 Clarification")
                 else:
                     answer = step
                     break
@@ -178,7 +187,7 @@ def create_app(
         def on_done(outcome: Outcome) -> None:
             log_outcome("/ask/stream", req, request_id, started, outcome)
 
-        events = stream_answer(run_steps(req.query, req.k), request_id, on_done)
+        events = stream_answer(run_steps(req.query, req.k, req.program, True), request_id, on_done)
         # 同步 iterator 在 thread pool 逐步取值，不會卡住 event loop
         return ClosingStreamingResponse(
             events,
