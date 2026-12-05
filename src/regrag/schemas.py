@@ -125,7 +125,7 @@ class Answer(_Contract):
     latency_ms: float
 
     @model_validator(mode="after")
-    def _refused_matches_citations(self) -> "Answer":
+    def _refused_consistent(self) -> "Answer":
         if self.refused and self.citations:
             raise ValueError("refused=True 時 citations 必須為空")
         if not self.refused and not self.citations:

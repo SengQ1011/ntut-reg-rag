@@ -107,11 +107,12 @@ def _citation() -> Citation:
     )
 
 
-def _answer(
-    refused: bool, citations: list[Citation], refusal_reason: str | None = "default"
-) -> Answer:
+_UNSET = object()  # 「沒指定 refusal_reason」的記號；None 是合法值，不能拿來當記號
+
+
+def _answer(refused: bool, citations: list[Citation], refusal_reason: object = _UNSET) -> Answer:
     # refusal_reason 沒指定時給和 refused 一致的值，只測引用規則的案例不用管它
-    if refusal_reason == "default":
+    if refusal_reason is _UNSET:
         refusal_reason = "no_hits" if refused else None
     return Answer(
         query="q",
