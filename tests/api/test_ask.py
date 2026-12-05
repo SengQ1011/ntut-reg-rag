@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 
 from regrag.api import app as api_app
 from regrag.api.app import MAX_K, MAX_QUERY_CHARS, REQUEST_ID_HEADER, backend_from_env, create_app
-from regrag.llm.ollama import OllamaContextOverflowError, OllamaError
+from regrag.llm.ollama import OllamaContextOverflowError, OllamaError, OllamaUnavailableError
 from regrag.llm.parsing import LLMOutputError
 from regrag.schemas import Answer, RetrievalResult
 
@@ -67,7 +67,8 @@ def test_ask_rejects_bad_request(
     ("error", "status", "detail"),
     [
         (LLMOutputError("壞掉的 JSON", "raw"), 502, "模型回答格式有誤，請再試一次"),
-        (OllamaError("連不上 Ollama"), 503, "模型服務暫時無法使用，請稍後再試"),
+        (OllamaUnavailableError("連不上 Ollama"), 503, "模型服務暫時無法使用，請稍後再試"),
+        (OllamaError("Ollama 回 HTTP 404"), 500, "模型服務發生錯誤，請通知管理員"),
         (RuntimeError("C:/secret/path 出錯"), 500, "系統發生錯誤，請稍後再試"),
     ],
 )

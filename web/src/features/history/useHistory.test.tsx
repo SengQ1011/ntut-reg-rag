@@ -1,0 +1,155 @@
+import { act, renderHook, waitFor } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+
+import { ApiError } from '@/api/client'
+import { fakeAnswer, fakeRetrieval } from '@/api/fixtures'
+import type { AskRequest, StreamEvent } from '@/api/types'
+
+import { HISTORY_KEY } from './storage'
+import { UNDO_MS, useHistory, type AskFn } from './useHistory'
+
+const RID = 'rid'
+
+/** 假的 askStream：照給的步驟交出事件，記下每次的請求與 signal。 */
+function fakeAsk(steps: (StreamEvent | ApiError | 'hang')[]) {
+  const calls: { request: AskRequest; signal: AbortSignal | undefined }[] = []
+  const fn: AskFn = async function* (request, signal) {
+    calls.push({ request, signal })
+    for (const step of steps) {
+      if (step === 'hang') {
+        await new Promise((_, reject) =>
+          signal?.addEventListener('abort', () =>
+            reject(new DOMException('aborted', 'AbortError')),
+          ),
+        )
+      } else if (step instanceof ApiError) {
+        throw step
+      } else {
+        yield step
+      }
+    }
+  }
+  return { fn, calls }
+}
+
+const retrievalEvent: StreamEvent = { type: 'retrieval', requestId: RID, retrieval: fakeRetrieval }
+const answerEvent: StreamEvent = { type: 'answer', requestId: RID, answer: fakeAnswer }
+
+const renderWith = (fn: AskFn) =>
+  renderHook(({ ask }) => useHistory(ask), { initialProps: { ask: fn } })
+type Result = ReturnType<typeof renderWith>['result']
+const phases = (result: Result) => result.current.turns.map((turn) => turn.state.phase)
+
+afterEach(() => {
+  vi.useRealTimers()
+})
+
+describe('useHistory', () => {
+  it('goes from retrieving to done and saves the turn', async () => {
+    const { fn, calls } = fakeAsk([retrievalEvent, answerEvent])
+    const { result } = renderWith(fn)
+
+    act(() => result.current.ask('休學', 3))
+
+    expect(phases(result)).toEqual(['retrieving'])
+    await waitFor(() => expect(phases(result)).toEqual(['done']))
+    expect(calls[0]?.request).toEqual({ query: '休學', k: 3 })
+    expect(window.localStorage.getItem(HISTORY_KEY)).toContain('休學')
+  })
+
+  it('stops at generating while the answer is pending', async () => {
+    const { result } = renderWith(fakeAsk([retrievalEvent, 'hang']).fn)
+    act(() => result.current.ask('休學', 5))
+    await waitFor(() => expect(phases(result)).toEqual(['generating']))
+    expect(result.current.busy).toBe(true)
+  })
+
+  it('a new question aborts the running one and keeps it in the list', async () => {
+    const slow = fakeAsk([retrievalEvent, 'hang'])
+    const { result, rerender } = renderWith(slow.fn)
+    act(() => result.current.ask('第一題', 5))
+    await waitFor(() => expect(phases(result)).toEqual(['generating']))
+
+    rerender({ ask: fakeAsk([retrievalEvent, answerEvent]).fn })
+    act(() => result.current.ask('第二題', 5))
+
+    await waitFor(() => expect(phases(result)).toEqual(['aborted', 'done']))
+    expect(slow.calls[0]?.signal?.aborted).toBe(true)
+  })
+
+  it('retries the same question in place', async () => {
+    const failing = fakeAsk([retrievalEvent, new ApiError(502, '格式有誤', true, RID)])
+    const { result, rerender } = renderWith(failing.fn)
+    act(() => result.current.ask('休學', 7))
+    await waitFor(() => expect(phases(result)).toEqual(['error']))
+    const { id } = result.current.turns[0]!
+
+    const ok = fakeAsk([retrievalEvent, answerEvent])
+    rerender({ ask: ok.fn })
+    act(() => result.current.retry(id))
+
+    await waitFor(() => expect(phases(result)).toEqual(['done']))
+    expect(ok.calls[0]?.request).toEqual({ query: '休學', k: 7 })
+  })
+
+  it('turns unexpected errors into a generic ApiError', async () => {
+    const fn: AskFn = async function* () {
+      yield retrievalEvent
+      throw new SyntaxError('Unexpected token')
+    }
+    const { result } = renderWith(fn)
+    act(() => result.current.ask('休學', 5))
+    await waitFor(() => expect(phases(result)).toEqual(['error']))
+    const state = result.current.turns[0]?.state
+    expect(state?.phase === 'error' && state.error).toMatchObject({ status: 0 })
+  })
+
+  it('aborts the request on unmount', () => {
+    const { fn, calls } = fakeAsk(['hang'])
+    const { result, unmount } = renderWith(fn)
+    act(() => result.current.ask('休學', 5))
+    unmount()
+    expect(calls[0]?.signal?.aborted).toBe(true)
+  })
+
+  it('keeps localStorage until the undo time is over', async () => {
+    const { result } = renderWith(fakeAsk([retrievalEvent, answerEvent]).fn)
+    act(() => result.current.ask('休學', 5))
+    await waitFor(() => expect(phases(result)).toEqual(['done']))
+
+    vi.useFakeTimers()
+    act(() => result.current.clear())
+    expect(result.current).toMatchObject({ turns: [], canUndo: true })
+    act(() => vi.advanceTimersByTime(UNDO_MS - 1))
+    expect(window.localStorage.getItem(HISTORY_KEY)).not.toBeNull()
+    act(() => vi.advanceTimersByTime(1))
+    expect(window.localStorage.getItem(HISTORY_KEY)).toBeNull()
+    expect(result.current.canUndo).toBe(false)
+  })
+
+  it('undo cancels the timer and keeps the record', async () => {
+    const { result } = renderWith(fakeAsk([retrievalEvent, answerEvent]).fn)
+    act(() => result.current.ask('休學', 5))
+    await waitFor(() => expect(phases(result)).toEqual(['done']))
+
+    vi.useFakeTimers()
+    act(() => result.current.clear())
+    act(() => result.current.undo())
+    act(() => vi.advanceTimersByTime(UNDO_MS * 2))
+    expect(phases(result)).toEqual(['done'])
+    expect(window.localStorage.getItem(HISTORY_KEY)).not.toBeNull()
+  })
+
+  it('a new question during the undo time deletes the old record at once', async () => {
+    const { result, rerender } = renderWith(fakeAsk([retrievalEvent, answerEvent]).fn)
+    act(() => result.current.ask('舊題', 5))
+    await waitFor(() => expect(phases(result)).toEqual(['done']))
+    act(() => result.current.clear())
+
+    rerender({ ask: fakeAsk(['hang']).fn })
+    act(() => result.current.ask('新題', 5))
+
+    expect(window.localStorage.getItem(HISTORY_KEY)).toBeNull()
+    expect(result.current.turns.map((turn) => turn.query)).toEqual(['新題'])
+  })
+})

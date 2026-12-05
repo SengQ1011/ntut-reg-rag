@@ -1,0 +1,78 @@
+import { describe, expect, it, vi } from 'vitest'
+
+import { ApiError } from '@/api/client'
+import { fakeAnswer } from '@/api/fixtures'
+
+import type { Turn, TurnState } from './historyState'
+import { HISTORY_KEY, MAX_SAVED_TURNS, loadHistory, saveHistory } from './storage'
+
+function turn(id: string, state?: TurnState): Turn {
+  const asked = { query: `問題${id}`, k: 5 }
+  const done: TurnState = { phase: 'done', ...asked, requestId: `rid-${id}`, answer: fakeAnswer }
+  return { id, ...asked, restored: false, state: state ?? done }
+}
+
+describe('saveHistory / loadHistory', () => {
+  it('round-trips done turns and marks them as restored', () => {
+    saveHistory([turn('a')])
+    expect(loadHistory()).toEqual([{ ...turn('a'), restored: true }])
+  })
+
+  it('saves only done turns', () => {
+    const asked = { query: 'q', k: 5 }
+    saveHistory([
+      turn('a'),
+      turn('b', { phase: 'aborted', ...asked }),
+      turn('c', { phase: 'retrieving', ...asked, startedAt: 1 }),
+      turn('d', {
+        phase: 'error',
+        ...asked,
+        retrieval: null,
+        error: new ApiError(0, 'x', false, null),
+      }),
+    ])
+    expect(loadHistory().map((item) => item.id)).toEqual(['a'])
+  })
+
+  it('keeps the newest turns when there are too many', () => {
+    const many = Array.from({ length: MAX_SAVED_TURNS + 3 }, (_, index) => turn(String(index)))
+    saveHistory(many)
+    const restored = loadHistory()
+    expect(restored).toHaveLength(MAX_SAVED_TURNS)
+    expect(restored[0]?.id).toBe('3')
+  })
+
+  it('removes the key when there is nothing to save', () => {
+    saveHistory([turn('a')])
+    saveHistory([])
+    expect(window.localStorage.getItem(HISTORY_KEY)).toBeNull()
+  })
+
+  it.each([
+    ['broken JSON', '{oops'],
+    ['not a list', '{"id":"a"}'],
+    ['missing answer', JSON.stringify([{ id: 'a', query: 'q', k: 5, requestId: 'r' }])],
+    [
+      'one bad turn among good ones',
+      JSON.stringify([
+        { id: 'a', query: 'q', k: 5, requestId: 'r', answer: fakeAnswer },
+        { id: 'b', query: 'q', k: 5, requestId: 'r', answer: { ...fakeAnswer, citations: null } },
+      ]),
+    ],
+  ])('drops everything: %s', (_, raw) => {
+    window.localStorage.setItem(HISTORY_KEY, raw)
+    expect(loadHistory()).toEqual([])
+    expect(window.localStorage.getItem(HISTORY_KEY)).toBeNull()
+  })
+
+  it('does not break when localStorage throws', () => {
+    for (const method of ['getItem', 'setItem', 'removeItem'] as const) {
+      vi.spyOn(Storage.prototype, method).mockImplementation(() => {
+        throw new Error('blocked')
+      })
+    }
+    expect(loadHistory()).toEqual([])
+    expect(() => saveHistory([turn('a')])).not.toThrow()
+    expect(() => saveHistory([])).not.toThrow()
+  })
+})
