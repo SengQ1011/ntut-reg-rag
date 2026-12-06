@@ -24,10 +24,9 @@ from regrag.ingest import load_chunks
 from regrag.schemas import Chunk, Hit, RetrievalResult
 
 K1 = 1.5
-# b：長度正規化強度（0 = 不管長度，1 = 完全依長度打折）。校規裡真正回答問題的條文通常比較長
-# （dev set 被標為相關的條文長度中位數 154 字，全部條文是 77 字），b = 0.75 會讓長條文吃虧。
-# 在 chunks v2 ＋ dev set 上掃 b = 0.2–0.75、k1 = 0.9–2.0：不論 k1，b 越低越好且趨勢連續；
-# 取 0.3（避開掃描邊界 0.2），Recall@5 0.23 → 0.33、MRR 0.37 → 0.52。
+# b：長度正規化強度（0 = 不管長度，1 = 完全依長度打折）。校規裡真正回答問題的條文通常比平均長，
+# b 太高會讓這些長條文吃虧，所以調低長度懲罰。依 dev set 掃描 b 與 k1：不論 k1，b 越低越好且
+# 趨勢連續，取 0.3（避開掃描下限 0.2）。具體數字見 PR #29，dev set 改版後會變，不寫在這裡。
 B = 0.3
 # 指定 chunks 檔的環境變數；沒設就用 load_chunks() 的預設路徑（data/chunks.jsonl）
 CHUNKS_ENV = "REGRAG_CHUNKS"
