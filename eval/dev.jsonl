@@ -1,7 +1,7 @@
 {"qid":"dev-001","query":"學生每學期最多可以修習多少學分？","author":"楊子力","source":"self","qtype":"direct","answerable":true}
 {"qid":"dev-002","query":"學生申請學分抵免的期限是什麼時候？","author":"楊子力","source":"self","qtype":"direct","answerable":true}
 {"qid":"dev-003","query":"學生最多可以休學幾年？","author":"楊子力","source":"self","qtype":"direct","answerable":true}
-{"qid":"dev-004","query":"學生申請復學最晚需要在什麼時候辦理？","author":"楊子力","source":"self","qtype":"direct","answerable":true}
+{"qid":"dev-004","query":"學生申請復學最晚需要在什麼時候辦理？","author":"楊子力","source":"self","qtype":"unanswerable","answerable":false,"note":"原為 direct；62 份法規只有「逾期未復學者退學」與役男、災害特例，沒有一般的復學期限，改為無解題"}
 {"qid":"dev-005","query":"學生修業年限最長可以到幾年？","author":"楊子力","source":"self","qtype":"direct","answerable":true}
 {"qid":"dev-006","query":"學生學期成績低於多少分會達到退學標準？","author":"楊子力","source":"self","qtype":"direct","answerable":true}
 {"qid":"dev-007","query":"學生累積多少學分不及格會被退學？","author":"楊子力","source":"self","qtype":"direct","answerable":true}
