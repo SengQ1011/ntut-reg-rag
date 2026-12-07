@@ -7,7 +7,7 @@ import time
 from regrag.llm.client import LLMClient
 from regrag.llm.parsing import LLMOutputError, parse_llm_output
 from regrag.llm.prompt import build_prompt
-from regrag.schemas import Answer, Chunk, Citation, Hit, RetrievalResult
+from regrag.schemas import Answer, Chunk, Citation, Hit, RefusalReason, RetrievalResult
 
 logger = logging.getLogger(__name__)
 
@@ -29,8 +29,8 @@ def generate(
     取幾筆由 answer() 呼叫 search(k=...) 決定（合約保證 hits 最多 k 筆），這裡不再切。
     問題一律用 retrieval.query（② 原樣回傳呼叫端的查詢），避免 prompt 和 Answer 記的不一致。
 
-    - 沒有任何命中：直接拒答，不呼叫 LLM。
-    - LLM 回 refused：拒答，忽略它附的引用。
+    - 沒有任何命中：直接拒答，不呼叫 LLM（refusal_reason="no_hits"）。
+    - LLM 回 refused：拒答，忽略它附的引用（refusal_reason="llm_refused"）。
     - 不合法的引用編號丟掉並記 warning；一筆合法引用都沒有 → LLMOutputError。
     - LLM 輸出解析失敗 → LLMOutputError（系統錯誤，不可當成拒答）。
 
@@ -39,13 +39,13 @@ def generate(
     """
     hits = retrieval.hits
     if not hits:
-        return _build_answer(retrieval, llm.model, started_at, REFUSAL_MESSAGE, [])
+        return _refuse(retrieval, llm.model, started_at, "no_hits")
 
     prompt = build_prompt(retrieval.query, hits, include_chapter=include_chapter)
     raw = llm.complete(prompt)
     output = parse_llm_output(raw)
     if output.refused:
-        return _build_answer(retrieval, llm.model, started_at, REFUSAL_MESSAGE, [])
+        return _refuse(retrieval, llm.model, started_at, "llm_refused")
 
     citations = _resolve_citations(output.citations, hits)
     if not citations:
@@ -54,12 +54,19 @@ def generate(
     return _build_answer(retrieval, llm.model, started_at, answer_text, citations)
 
 
+def _refuse(
+    retrieval: RetrievalResult, model: str, started_at: float, reason: RefusalReason
+) -> Answer:
+    return _build_answer(retrieval, model, started_at, REFUSAL_MESSAGE, [], reason)
+
+
 def _build_answer(
     retrieval: RetrievalResult,
     model: str,
     started_at: float,
     text: str,
     citations: list[Citation],
+    refusal_reason: RefusalReason | None = None,
 ) -> Answer:
     """沒有引用就是拒答，和合約「refused 若且唯若 citations 為空」一致。"""
     return Answer(
@@ -67,6 +74,7 @@ def _build_answer(
         answer=text,
         citations=citations,
         refused=not citations,
+        refusal_reason=refusal_reason,
         model=model,
         retrieval=retrieval,
         latency_ms=(time.perf_counter() - started_at) * 1000,
