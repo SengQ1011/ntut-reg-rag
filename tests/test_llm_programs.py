@@ -1,0 +1,129 @@
+"""regrag.llm.programs：學制判斷、篩選與要不要反問。"""
+
+import pytest
+
+from regrag.llm.programs import (
+    ALL_PROGRAMS,
+    PROGRAMS,
+    Plan,
+    keep_programs,
+    needs_clarification,
+    ordered,
+    plan_for,
+    program_of,
+    programs_in_query,
+)
+from regrag.schemas import Chunk
+
+# 照學則原文：篇號後可能有多個空白，碩專的篇名是「進修部研究所碩士在職專班」
+CHAPTERS = {
+    "大學部": "第二篇 大學部 第三章 修業年限、學分、成績",
+    "進修部二年制": "第三篇 進修部二年制 第三章 修業年限、學分、成績",
+    "研究所": "第四篇 研究所 第三章 修業年限、學分、成績",
+    "碩士在職專班": "第五篇 進修部研究所碩士在職專班 第三章 修業年限、學分、成績",
+    "進修部四年制": "第七篇  進修部四年制 第三章 修業年限、學分、成績",
+    "五專部": "第八篇 五專部 第三章 修業年限、畢業學分、成績",
+}
+
+
+def _chunk(base: Chunk, name: str, chapter: str | None) -> Chunk:
+    return base.model_copy(update={"chunk_id": f"fake-xueze#{name}", "chapter": chapter})
+
+
+@pytest.mark.parametrize(("program", "chapter"), CHAPTERS.items())
+def test_program_of_reads_part_name(fake_chunks: list[Chunk], program: str, chapter: str) -> None:
+    assert program_of(_chunk(fake_chunks[0], "x", chapter)) == program
+
+
+@pytest.mark.parametrize("chapter", [None, "第一篇 總則", "第九篇 學籍管理", "第二章 校內輔系"])
+def test_program_of_common_articles_is_none(fake_chunks: list[Chunk], chapter: str | None) -> None:
+    assert program_of(_chunk(fake_chunks[0], "x", chapter)) is None
+
+
+@pytest.mark.parametrize(
+    ("query", "programs", "ambiguous"),
+    [
+        ("學生每學期最多可以修習多少學分？", set(), False),
+        ("大學部學生每學期最多修幾學分？", {"大學部"}, False),
+        ("五專生可以休學幾年？", {"五專部"}, False),
+        ("碩士在職專班的修業年限？", {"碩士在職專班"}, False),  # 不能再被「碩士」拆成兩個
+        ("進修部四年制怎麼轉系？", {"進修部四年制"}, False),
+        ("博士生修業年限？", {"研究所"}, False),
+        ("研究生最多修幾學分？", {"研究所", "碩士在職專班"}, True),
+        ("進修部的學生可以雙主修嗎？", {"進修部二年制", "進修部四年制"}, True),
+        ("大學部和五專的休學規定差在哪？", {"大學部", "五專部"}, False),
+    ],
+)
+def test_programs_in_query(query: str, programs: set[str], ambiguous: bool) -> None:
+    found = programs_in_query(query)
+    assert (set(found.programs), found.ambiguous) == (programs, ambiguous)
+
+
+def test_ordered_follows_part_order() -> None:
+    assert ordered(frozenset({"五專部", "大學部", "研究所"})) == ["大學部", "研究所", "五專部"]
+    assert tuple(ordered(frozenset(PROGRAMS))) == PROGRAMS
+
+
+def test_keep_programs_drops_other_programs_and_reranks(
+    fake_chunks: list[Chunk], make_retrieval
+) -> None:
+    grad = _chunk(fake_chunks[0], "grad", CHAPTERS["研究所"])
+    common = _chunk(fake_chunks[0], "common", "第九篇 學籍管理")
+    other_rule = fake_chunks[1]  # 選課辦法，不分學制
+    undergrad = _chunk(fake_chunks[0], "undergrad", CHAPTERS["大學部"])
+    five = _chunk(fake_chunks[0], "five", CHAPTERS["五專部"])
+    pool = make_retrieval("學分", [grad, common, other_rule, undergrad, five])
+
+    result = keep_programs(pool, frozenset({"大學部"}), k=3)
+
+    assert [h.chunk_id for h in result.hits] == [
+        common.chunk_id,
+        other_rule.chunk_id,
+        "fake-xueze#undergrad",
+    ]
+    assert [h.rank for h in result.hits] == [1, 2, 3]
+    assert result.query == pool.query
+    assert [h.rank for h in pool.hits] == [1, 2, 3, 4, 5]  # 原本的結果不動
+
+
+def test_needs_clarification_when_two_programs_in_hits(
+    fake_chunks: list[Chunk], make_retrieval
+) -> None:
+    grad = _chunk(fake_chunks[0], "grad", CHAPTERS["研究所"])
+    grad2 = _chunk(fake_chunks[0], "grad2", CHAPTERS["研究所"])
+    five = _chunk(fake_chunks[0], "five", CHAPTERS["五專部"])
+
+    assert needs_clarification(make_retrieval("q", [grad, fake_chunks[1], five]).hits)
+    assert not needs_clarification(make_retrieval("q", [grad, grad2, fake_chunks[1]]).hits)
+    assert not needs_clarification(make_retrieval("q", fake_chunks).hits)
+
+
+@pytest.mark.parametrize(
+    ("query", "program", "clarify", "plan"),
+    [
+        ("最多修幾學分？", ALL_PROGRAMS, True, Plan("最多修幾學分？")),
+        (
+            "研究生最多修幾學分？",
+            "碩士在職專班",
+            True,
+            Plan("碩士在職專班 研究生最多修幾學分？", filter=frozenset({"碩士在職專班"})),
+        ),
+        ("最多修幾學分？", None, False, Plan("最多修幾學分？")),
+        ("大學部最多修幾學分？", None, False, Plan("大學部最多修幾學分？")),  # answer() 照舊
+        ("最多修幾學分？", None, True, Plan("最多修幾學分？", check_hits=True)),
+        (
+            "大學部最多修幾學分？",
+            None,
+            True,
+            Plan("大學部最多修幾學分？", filter=frozenset({"大學部"})),  # 已經寫了，不再加
+        ),
+        (
+            "研究生最多修幾學分？",
+            None,
+            True,
+            Plan("研究生最多修幾學分？", ask=frozenset({"研究所", "碩士在職專班"})),
+        ),
+    ],
+)
+def test_plan_for(query: str, program, clarify: bool, plan: Plan) -> None:
+    assert plan_for(query, program, clarify) == plan

@@ -17,6 +17,7 @@ from regrag.api.request_log import RequestLog
 from regrag.api.stream import CLIENT_CLOSED, Outcome, format_sse, stream_answer
 from regrag.llm.ollama import OllamaContextOverflowError, OllamaError, OllamaUnavailableError
 from regrag.llm.parsing import LLMOutputError
+from regrag.llm.programs import Clarification
 from regrag.schemas import Answer, RetrievalResult
 
 MakeSteps = Callable[..., Any]
@@ -174,7 +175,7 @@ def test_client_leaving_while_generating_logs_client_closed(
 
     monkeypatch.setattr(app_module, "stream_answer", holding)
 
-    def steps(query: str, k: int):
+    def steps(query: str, k: int, program: str | None, clarify: bool):
         yield retrieval
         client_left.wait(timeout=5)  # 模擬 LLM 還在跑的時候使用者離開
         yield answer
@@ -255,3 +256,33 @@ def test_finished_stream_logs_once(retrieval: RetrievalResult, answer: Answer) -
 def test_format_sse_is_single_data_line() -> None:
     text = format_sse("answer", {"answer": "第一行\n第二行"})
     assert text == 'event: answer\ndata: {"answer": "第一行\\n第二行"}\n\n'
+
+
+def test_stream_sends_clarify_instead_of_answer(
+    make_steps: MakeSteps, make_client: MakeClient, read_log
+) -> None:
+    steps = make_steps(clarification=Clarification(("大學部", "研究所")))
+    resp = make_client(steps).post("/ask/stream", json={"query": "最多修幾學分？"})
+
+    events = _events(resp.text)
+    assert [name for name, _ in events] == ["retrieval", "clarify"]
+    assert events[1][1] == {
+        "request_id": resp.headers[REQUEST_ID_HEADER],
+        "options": ["大學部", "研究所"],
+    }
+    assert steps.programs == [(None, True)]  # 網頁要反問
+    (record,) = read_log()
+    assert (record["status"], record["clarify"], record["program"]) == (
+        200,
+        ["大學部", "研究所"],
+        None,
+    )
+    assert "retrieval" in record
+
+
+def test_stream_passes_chosen_program(make_steps: MakeSteps, make_client: MakeClient) -> None:
+    steps = make_steps(clarification=Clarification(("大學部",)))
+    resp = make_client(steps).post("/ask/stream", json={"query": "學分", "program": "大學部"})
+
+    assert resp.status_code == 200
+    assert steps.programs == [("大學部", True)]

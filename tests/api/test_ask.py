@@ -50,6 +50,7 @@ def test_ask_default_k_and_strips_query(make_steps: MakeSteps, make_client: Make
         {"query": "選課", "k": 0},
         {"query": "選課", "k": MAX_K + 1},
         {"query": "選課", "backend": "gemini"},
+        {"query": "選課", "program": "博士班"},
     ],
 )
 def test_ask_rejects_bad_request(
@@ -180,9 +181,9 @@ def test_default_steps_fn_uses_env_backend(
     fake = make_steps()
     backends: list[str] = []
 
-    def fake_answer_steps(query: str, k: int = 5, backend: str = "ollama"):
+    def fake_answer_steps(query: str, k: int = 5, backend: str = "ollama", **kwargs):
         backends.append(backend)
-        return fake(query, k)
+        return fake(query, k, **kwargs)
 
     monkeypatch.setenv(api_app.BACKEND_ENV, "gemini")
     monkeypatch.setattr(api_app.llm, "answer_steps", fake_answer_steps)
@@ -200,3 +201,14 @@ def test_fake_steps_is_lazy_like_answer_steps(make_steps: MakeSteps) -> None:
     assert steps.calls == []
     next(gen)
     assert steps.calls == [("選課", 1)]
+
+
+def test_ask_never_clarifies_but_passes_program(
+    make_steps: MakeSteps, make_client: MakeClient
+) -> None:
+    """/ask 的回應一定是 Answer：不反問，但使用者選的學制照樣傳下去。"""
+    steps = make_steps()
+    resp = make_client(steps).post("/ask", json={"query": "學分", "program": "五專部"})
+
+    assert resp.status_code == 200
+    assert steps.programs == [("五專部", False)]
