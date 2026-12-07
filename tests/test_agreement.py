@@ -16,10 +16,12 @@ from pathlib import Path
 import pytest
 
 from regrag.evaluation.agreement import (
+    all_zero_qids,
     binarize,
     cohen_kappa,
     label_pairs,
     load_pool,
+    load_qids,
     main,
     one_sided_qids,
     outside_pool,
@@ -182,3 +184,44 @@ def test_cli_same_file_has_no_disagreement(capsys):
     out = capsys.readouterr().out
     assert "kappa（三級 0/1/2）：1.000\n" in out
     assert "分數不同" not in out
+
+
+def test_load_qids_and_all_zero_qids(tmp_path):
+    qrels_path = _write(
+        tmp_path,
+        "b.qrels",
+        "fake-q1 0 fake-a#art1 2\nfake-q3 0 fake-c#art1 0\nfake-q3 0 fake-c#art2 0\n",
+    )
+    qids = load_qids(qrels_path)
+    assert qids == {"fake-q1", "fake-q3"}
+    assert all_zero_qids(load_qrels(qrels_path), qids) == ["fake-q3"]
+
+
+def test_cli_separates_unlabeled_and_all_zero_questions(tmp_path, capsys):
+    # B 還沒標 q2，但在 q3 寫了兩條 0 分：q2 排除、q3 算進分數且另行列出
+    b = _write(
+        tmp_path,
+        "b.qrels",
+        "fake-q1 0 fake-a#art1 2\n"
+        "fake-q1 0 fake-a#art2 1\n"
+        "fake-q3 0 fake-c#art1 0\n"
+        "fake-q3 0 fake-c#art2 0\n",
+    )
+    assert main([str(A), b, "--pool", str(POOL), *CHUNKS]) == 0
+    out = capsys.readouterr().out
+    assert f"只有 {A} 標的題目（不算進以下分數）：fake-q2" in out
+    assert f"{b} 整題判 0 的題目（算進以下分數，請討論是否可回答）：fake-q3" in out
+    assert "比較兩人都標過的 2 題" in out
+    assert "候選清單 5 筆" in out
+    assert "fake-q3 fake-c#art1 1 → 0" in out
+
+
+def test_cli_both_all_zero_handles_overlap_and_kappa(tmp_path, capsys):
+    a = _write(tmp_path, "a.qrels", "fake-q3 0 fake-c#art1 0\n")
+    b = _write(tmp_path, "b.qrels", "fake-q3 0 fake-c#art1 0\n")
+    assert main([a, b, "--pool", str(POOL), *CHUNKS]) == 0
+    out = capsys.readouterr().out
+    assert f"{a} 整題判 0 的題目" in out
+    assert f"{b} 整題判 0 的題目" in out
+    assert "重疊率：無" in out
+    assert "kappa（三級 0/1/2）：1.000\n" in out

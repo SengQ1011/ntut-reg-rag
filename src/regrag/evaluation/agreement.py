@@ -5,8 +5,9 @@
         [--pool 候選清單.txt] [--chunks data/chunks.jsonl]
 
 比較範圍與限制：
-- 只比兩人都標過的題目。只有一人標的題目多半是還沒標完，列出來但不算分。
-  可回答題至少要有一條相關條文（run_eval 的檢查也這樣要求），所以「整題判 0」不會發生。
+- 只比兩人都標過的題目（以檔案裡出現過的 qid 為準，包含整題判 0 的題目）。
+  只有一人出現過的題目多半是還沒標完，列出來但不算分；
+  兩人都標過但其中一方整題判 0，代表對能不能回答有歧見，會另行列出並算進分數。
 - qrels 只記相關的條文，看不出「兩人都判不相關」的條文。只比任一人標過的條文時，
   二元 kappa 一定 <= 0，沒有意義。所以分兩種：
   - 重疊率（不需要候選清單）：兩人都判相關的條文 ÷ 任一人判相關的條文。
@@ -20,7 +21,7 @@
 
 import argparse
 from collections import Counter
-from collections.abc import Set
+from collections.abc import Iterable, Set
 from pathlib import Path
 
 from regrag.evaluation.run_eval import Qrels, _chunk_ids, _rows, check_inputs, load_qrels
@@ -33,6 +34,11 @@ Pair = tuple[int, int]  # (標註者 A 的分數, 標註者 B 的分數)
 def load_pool(path: str | Path) -> set[Key]:
     """讀候選清單：每行 `qid chunk_id`。"""
     return {(qid, chunk_id) for _, (qid, chunk_id) in _rows(path, 2)}
+
+
+def load_qids(path: str | Path) -> set[str]:
+    """讀 qrels 檔案裡出現過的所有 qid（包含整題判 0 的題目）。"""
+    return {qid for _, (qid, _, _, _) in _rows(path, 4)}
 
 
 def labeled_keys(*qrels_list: Qrels) -> set[Key]:
@@ -82,9 +88,15 @@ def binarize(pairs: list[Pair]) -> list[Pair]:
     return [(int(x >= 1), int(y >= 1)) for x, y in pairs]
 
 
-def one_sided_qids(a: Qrels, b: Qrels) -> tuple[list[str], list[str]]:
+def one_sided_qids(a: Iterable[str], b: Iterable[str]) -> tuple[list[str], list[str]]:
     """只有 A 標過、只有 B 標過的題目（常是漏標或題號打錯）。"""
-    return sorted(set(a) - set(b)), sorted(set(b) - set(a))
+    set_a, set_b = set(a), set(b)
+    return sorted(set_a - set_b), sorted(set_b - set_a)
+
+
+def all_zero_qids(qrels: Qrels, qids: Set[str]) -> list[str]:
+    """在 qids 裡出現過、但 qrels 中沒有任何相關條文的題目（整題判 0）。"""
+    return sorted(set(qids) - set(qrels))
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -96,6 +108,7 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
 
     a, b = load_qrels(args.qrels_a), load_qrels(args.qrels_b)
+    qids_a, qids_b = load_qids(args.qrels_a), load_qids(args.qrels_b)
     pool = load_pool(args.pool) if args.pool else set()
     problems = _check_chunk_ids(args, a, b, pool)
     if problems:
@@ -103,15 +116,19 @@ def main(argv: list[str] | None = None) -> int:
         for p in problems:
             print(f"  {p}")
         return 1
-    common = set(a) & set(b)
-    _print_one_sided(a, b, args.qrels_a, args.qrels_b)
+    common = qids_a & qids_b
+    _print_one_sided(qids_a, qids_b, args.qrels_a, args.qrels_b)
     if not common:
         print("兩份 qrels 沒有共同標過的題目，無法比較")
         return 1
     a, b = restrict(a, common), restrict(b, common)
     pool = {(q, c) for q, c in pool if q in common}
     print(f"比較兩人都標過的 {len(common)} 題")
-    print(f"重疊率（兩人都判相關 ÷ 任一人判相關）：{overlap(a, b):.3f}")
+    _print_all_zero(a, b, common, args.qrels_a, args.qrels_b)
+    if a or b:
+        print(f"重疊率（兩人都判相關 ÷ 任一人判相關）：{overlap(a, b):.3f}")
+    else:
+        print("重疊率：無（兩人都沒有判相關的條文）")
     _print_kappa(a, b, pool, args.pool)
     _print_disagreements(label_pairs(a, b, pool))
     return 0
@@ -127,10 +144,17 @@ def _check_chunk_ids(args: argparse.Namespace, a: Qrels, b: Qrels, pool: set[Key
     return problems
 
 
-def _print_one_sided(a: Qrels, b: Qrels, name_a: str, name_b: str) -> None:
+def _print_one_sided(a: Iterable[str], b: Iterable[str], name_a: str, name_b: str) -> None:
     for name, qids in zip((name_a, name_b), one_sided_qids(a, b), strict=True):
         if qids:
             print(f"只有 {name} 標的題目（不算進以下分數）：{' '.join(qids)}")
+
+
+def _print_all_zero(a: Qrels, b: Qrels, common: Set[str], name_a: str, name_b: str) -> None:
+    for name, qrels in ((name_a, a), (name_b, b)):
+        zeros = all_zero_qids(qrels, common)
+        if zeros:
+            print(f"{name} 整題判 0 的題目（算進以下分數，請討論是否可回答）：{' '.join(zeros)}")
 
 
 def _print_kappa(a: Qrels, b: Qrels, pool: set[Key], pool_path: str | None) -> None:
