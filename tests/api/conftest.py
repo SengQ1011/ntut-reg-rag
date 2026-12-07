@@ -14,7 +14,22 @@ from regrag.schemas import Answer, Citation, RetrievalResult
 Step = RetrievalResult | Answer
 
 
-def build_answer(retrieval: RetrievalResult, query: str) -> Answer:
+def build_answer(retrieval: RetrievalResult, query: str, refused: bool = False) -> Answer:
+    """API 測試唯一建 Answer 的地方：合約（schemas.Answer）改了只要改這裡。
+
+    refused=True 給拒答（無引用、有原因）；預設給有引用的正常回答。
+    """
+    if refused:
+        return Answer(
+            query=query,
+            answer="無法回答。",
+            citations=[],
+            refused=True,
+            refusal_reason="llm_refused",
+            model="fake-llm",
+            retrieval=retrieval,
+            latency_ms=12.0,
+        )
     hit = retrieval.hits[0]
     return Answer(
         query=query,
@@ -63,7 +78,16 @@ class FakeSteps:
 
 
 MakeSteps = Callable[..., FakeSteps]
+MakeAnswer = Callable[..., Answer]
 MakeClient = Callable[..., TestClient]
+
+
+@pytest.fixture
+def make_answer(retrieval: RetrievalResult) -> MakeAnswer:
+    def _make(query: str = "q", refused: bool = False) -> Answer:
+        return build_answer(retrieval, query, refused)
+
+    return _make
 
 
 @pytest.fixture

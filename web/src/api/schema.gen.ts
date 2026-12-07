@@ -94,6 +94,8 @@ export interface components {
       model: string
       /** Query */
       query: string
+      /** Refusal Reason */
+      refusal_reason?: ('no_hits' | 'llm_refused') | null
       /** Refused */
       refused: boolean
       retrieval: components['schemas']['RetrievalResult']
@@ -195,6 +197,32 @@ export interface components {
       score: number
     }
     /**
+     * QueryTerm
+     * @description ② 實際拿去算 BM25 分數的一個查詢詞（網頁除錯模式用）。
+     *
+     *     照實回傳，不過濾也不美化：「學最」這種 bigram 也有參與計分。要不要淡化顯示由前端決定。
+     */
+    QueryTerm: {
+      /** Count */
+      count: number
+      /** Df */
+      df: number
+      /** Idf */
+      idf: number
+      /**
+       * Kind
+       * @enum {string}
+       */
+      kind: 'char' | 'bigram' | 'lexicon' | 'ascii'
+      /**
+       * Source
+       * @enum {string}
+       */
+      source: 'query' | 'synonym'
+      /** Term */
+      term: string
+    }
+    /**
      * RetrievalResult
      * @description ② search() 的回傳值。
      */
@@ -205,6 +233,8 @@ export interface components {
       latency_ms: number
       /** Query */
       query: string
+      /** Query Terms */
+      query_terms?: components['schemas']['QueryTerm'][]
       /**
        * Retriever
        * @enum {string}

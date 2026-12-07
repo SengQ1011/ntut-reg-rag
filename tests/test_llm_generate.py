@@ -38,6 +38,7 @@ def test_normal_answer_passes_contract(retrieval: RetrievalResult):
     assert ans.query == retrieval.query
     assert ans.answer == "應予輔導。"
     assert ans.refused is False
+    assert ans.refusal_reason is None
     assert ans.model == "fake-llm"
     assert ans.retrieval == retrieval
     assert ans.latency_ms >= 0
@@ -81,6 +82,7 @@ def test_empty_hits_refuse_without_calling_llm(empty_retrieval: RetrievalResult)
     assert ans.refused is True
     assert ans.citations == []
     assert ans.answer == REFUSAL_MESSAGE
+    assert ans.refusal_reason == "no_hits"
     assert llm.prompts == []
 
 
@@ -89,6 +91,7 @@ def test_llm_refusal_ignores_citations(retrieval: RetrievalResult):
     assert ans.refused is True
     assert ans.citations == []
     assert ans.answer == REFUSAL_MESSAGE
+    assert ans.refusal_reason == "llm_refused"
 
 
 def test_invalid_numbers_dropped_and_logged(

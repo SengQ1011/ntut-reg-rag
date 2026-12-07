@@ -131,18 +131,8 @@ def _steps(retrieval: RetrievalResult, answer: Answer):
 
 
 @pytest.fixture
-def answer(retrieval: RetrievalResult) -> Answer:
-    return Answer.model_validate(
-        {
-            "query": "q",
-            "answer": "a",
-            "citations": [],
-            "refused": True,
-            "model": "fake-llm",
-            "retrieval": retrieval.model_dump(),
-            "latency_ms": 1.0,
-        }
-    )
+def answer(make_answer: Callable[..., Answer]) -> Answer:
+    return make_answer(refused=True)
 
 
 def test_answer_not_delivered_logs_client_closed(
