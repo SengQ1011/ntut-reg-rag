@@ -99,6 +99,9 @@ class Citation(_Contract):
     source_url: HttpUrl
 
 
+RefusalReason = Literal["no_hits", "llm_refused"]
+
+
 class Answer(_Contract):
     """③ answer() 的回傳值，也是 request log 每一行的內容。"""
 
@@ -109,6 +112,11 @@ class Answer(_Contract):
     # 不可標成 refused，否則拒答率會被灌水。
     # refused=True 時 citations 必須為空；refused=False 時至少要有一筆引用（下方會檢查）。
     refused: bool
+    # 拒答原因，refused=True 時必填、refused=False 時必須是 None（下方會檢查）：
+    # - "no_hits"：檢索 0 筆命中，沒有呼叫 LLM
+    # - "llm_refused"：LLM 看過檢索到的條文後回 refused
+    # 系統沒有分數門檻，所以沒有 "below_threshold" 這種原因。
+    refusal_reason: RefusalReason | None = None
     model: str  # "qwen3:8b"、"gemini-..."
     retrieval: RetrievalResult  # 這次回答用的檢索結果，原樣保留
     # 量 answer() 端到端：從函式被呼叫到回傳，單位毫秒。
@@ -117,11 +125,13 @@ class Answer(_Contract):
     latency_ms: float
 
     @model_validator(mode="after")
-    def _refused_matches_citations(self) -> "Answer":
+    def _refused_consistent(self) -> "Answer":
         if self.refused and self.citations:
             raise ValueError("refused=True 時 citations 必須為空")
         if not self.refused and not self.citations:
             raise ValueError("refused=False 時至少要有一筆引用")
+        if self.refused != (self.refusal_reason is not None):
+            raise ValueError("refused=True 若且唯若 refusal_reason 不是 None")
         return self
 
 

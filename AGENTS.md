@@ -2,10 +2,20 @@
 北科大校規問答 RAG。Python 3.11，用 uv 管理套件；網頁在 web/（Vite + React + TypeScript，用 npm）。
 
 ## 規則
-- 模組之間只透過 src/regrag/schemas.py 的型別與 load_chunks / search / answer 互叫：
-  - ① `regrag.ingest.load_chunks(path) -> list[Chunk]`
-  - ② `regrag.retrieval.search(query, k=10) -> RetrievalResult`
-  - ③ `regrag.llm.answer(query, k=5, backend="ollama") -> Answer`
+- 每種共用資料（schemas.py 的型別或共用的檔案格式）由一個模組負責並提供入口，
+  其他人一律用這個入口，不要另寫一份。src/regrag/ 的模組之間只透過 schemas.py 的型別與下表的入口互叫；
+  scripts/ 是組裝層，可以呼叫各模組的入口。
+
+  | 共用資料 | 負責 | 入口 |
+  |---|---|---|
+  | `Chunk`（data/chunks.jsonl） | ① | `regrag.ingest.load_chunks(path) -> list[Chunk]` |
+  | `RetrievalResult` | ② | `regrag.retrieval.search(query, k=10) -> RetrievalResult` |
+  | `Answer` | ③ | `regrag.llm.answer(query, k=5, backend="ollama") -> Answer`；要先拿到檢索結果再拿回答時用 `regrag.llm.answer_steps(query, k=5, backend="ollama")` |
+  | `DevQuery`（eval/dev.jsonl、eval/holdout.jsonl） | ④ | `regrag.evaluation.load_queries(path) -> list[DevQuery]`（待 ④ 搬過去，目前在 `evaluation/run_eval.py`，② 的 `runfile.py` 另有一份要刪） |
+  | TREC run 檔（eval/runs/*.trec） | ④ 定格式（eval/guidelines.md），② 寫、④ 讀 | 兩邊要有往返測試：② 寫出的檔案 ④ 讀得回來 |
+
+- 讀寫共用資料前，先查上表，並搜尋 src/regrag/ 裡負責的模組有沒有入口。沒有就直接寫進負責的模組並匯出，
+  再更新上表，不要在自己的模組另寫一份；開 PR 請該模組負責人 review。表太長時再搬到獨立文件。
 - 不要修改 schemas.py，除非任務明說要改合約。改合約要開 PR，PR 說明列出影響哪些模組，
   至少一位受影響模組的負責人 approve 才能 merge。
 - 需要改到其他模組時，直接改正確的地方，不要複製函式或繞路包一層補丁；
