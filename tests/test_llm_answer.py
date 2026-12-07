@@ -1,4 +1,7 @@
-"""answer()：search → 選 client → generate。search 與 client 都換成假的，不連網。"""
+"""answer()、answer_steps()：search → 選 client → generate。
+
+search 與 client 都換成假的，不連網。
+"""
 
 import time
 
@@ -7,7 +10,8 @@ import pytest
 from regrag import llm
 from regrag import retrieval as retrieval_module
 from regrag.llm import backends
-from regrag.schemas import RetrievalResult
+from regrag.llm.parsing import LLMOutputError
+from regrag.schemas import Answer, RetrievalResult
 
 REPLY = '{"answer": "應予輔導。", "citations": [1], "refused": false}'
 
@@ -81,6 +85,52 @@ def test_k_must_be_positive(patch, retrieval: RetrievalResult, k: int):
     rec = patch(retrieval)
     with pytest.raises(ValueError, match="k"):
         llm.answer("問題", k=k, backend="gemini")
+    assert rec.backends == []
+    assert rec.search_calls == []
+
+
+def test_answer_steps_yields_retrieval_then_answer(patch, retrieval: RetrievalResult):
+    """網頁要先顯示檢索結果，所以 RetrievalResult 必須在 LLM 回答前先交出來。"""
+    patch(retrieval)
+    steps = list(llm.answer_steps(retrieval.query, k=2, backend="gemini"))
+
+    assert len(steps) == 2
+    first, last = steps
+    assert first == retrieval
+    assert isinstance(last, Answer)
+    assert last.retrieval == retrieval
+
+
+def test_answer_steps_retrieval_arrives_before_llm_failure(
+    patch, monkeypatch: pytest.MonkeyPatch, retrieval: RetrievalResult
+):
+    """LLM 失敗時，檢索結果已經交出去了；錯誤在下一步才丟。"""
+    rec = patch(retrieval)
+
+    class BrokenLLM(FakeLLM):
+        def complete(self, prompt: str) -> str:
+            return "這不是 JSON"
+
+    monkeypatch.setattr(backends, "make_client", lambda backend: BrokenLLM())
+    steps = llm.answer_steps(retrieval.query, backend="gemini")
+
+    assert next(steps) == retrieval
+    with pytest.raises(LLMOutputError):
+        next(steps)
+    assert rec.search_calls == [(retrieval.query, 5)]
+
+
+def test_answer_steps_latency_includes_search_time(patch, retrieval: RetrievalResult):
+    patch(retrieval, search_delay_s=0.05)
+    *_, last = llm.answer_steps(retrieval.query, backend="gemini")
+    assert isinstance(last, Answer)
+    assert last.latency_ms >= 50
+
+
+def test_answer_steps_checks_k_before_search(patch, retrieval: RetrievalResult):
+    rec = patch(retrieval)
+    with pytest.raises(ValueError, match="k"):
+        next(llm.answer_steps("問題", k=0, backend="gemini"))
     assert rec.backends == []
     assert rec.search_calls == []
 
