@@ -94,6 +94,8 @@ export interface components {
       model: string
       /** Query */
       query: string
+      /** Refusal Reason */
+      refusal_reason?: ('no_hits' | 'llm_refused') | null
       /** Refused */
       refused: boolean
       retrieval: components['schemas']['RetrievalResult']

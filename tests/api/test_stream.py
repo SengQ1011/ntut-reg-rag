@@ -133,6 +133,7 @@ def answer(retrieval: RetrievalResult) -> Answer:
             "answer": "a",
             "citations": [],
             "refused": True,
+            "refusal_reason": "llm_refused",
             "model": "fake-llm",
             "retrieval": retrieval.model_dump(),
             "latency_ms": 1.0,
