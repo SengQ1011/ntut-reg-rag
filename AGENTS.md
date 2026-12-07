@@ -52,6 +52,7 @@
 - 網頁 build：cd web && npm run build，之後 uv run python -m regrag.api 就能直接開網頁
 - 網頁除錯：網址加 ?debug（例如 http://127.0.0.1:8000/?debug）顯示 k 值、檢索分數、模型與 request ID
 - 重新產生 API 型別：cd web && npm run gen:api
+- 雙人標註一致性：uv run python -m regrag.evaluation.agreement A.qrels B.qrels [--pool 候選清單.txt]
 
 ## 程式風格
 - 型別標註、函式短小、中文註解可以。不確定的地方直接問，不要自己猜。
