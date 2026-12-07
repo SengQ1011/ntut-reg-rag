@@ -19,9 +19,10 @@ import unicodedata
 from collections import Counter
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from typing import Literal
 
 from regrag.ingest import load_chunks
-from regrag.schemas import Chunk, Hit, RetrievalResult
+from regrag.schemas import Chunk, Hit, QueryTerm, RetrievalResult
 
 K1 = 1.5
 # b：長度正規化強度（0 = 不管長度，1 = 完全依長度打折）。校規裡真正回答問題的條文通常比平均長，
@@ -207,22 +208,68 @@ class BM25Retriever:
 
     def rank(self, query: str, k: int = 10) -> list[Hit]:
         """只回傳至少命中一個查詢詞的條文，所以可能少於 k 筆（③ 判斷拒答會用到）。"""
+        return self._rank_tokens(self.query_tokens(query), k)
+
+    def _rank_tokens(self, tokens: list[str], k: int) -> list[Hit]:
         if k < 1:
             raise ValueError("k 必須 >= 1")
-        scores = score(self.index, self.query_tokens(query), self.k1, self.b)
+        scores = score(self.index, tokens, self.k1, self.b)
         return [
             Hit(chunk_id=self.chunks[i].chunk_id, score=s, rank=r, chunk=self.chunks[i])
             for r, (i, s) in enumerate(top_k(scores, k), start=1)
         ]
 
+    def query_terms(self, query: str) -> list[QueryTerm]:
+        """查詢實際拿去算分的詞，照第一次出現的順序去重。
+
+        source 的判斷：原始查詢（不經 query_expander）斷詞就有的詞算 query，其餘算 synonym。
+        """
+        return self._query_terms(query, self.query_tokens(query))
+
+    def _query_terms(self, query: str, tokens: list[str]) -> list[QueryTerm]:
+        """tokens 必須是 query_tokens(query) 的結果；只給 _search() 用，省掉重複斷詞。"""
+        original = set(self.tokenizer(query))
+        n_docs = self.index.n_docs
+        terms = []
+        for term, count in Counter(tokens).items():  # Counter 保留第一次出現的順序
+            df = len(self.index.postings.get(term, ()))
+            source = "query" if term in original else "synonym"
+            terms.append(
+                QueryTerm(
+                    term=term,
+                    source=source,
+                    kind=term_kind(term),
+                    count=count,
+                    df=df,
+                    idf=idf(n_docs, df),
+                )
+            )
+        return terms
+
     def search(self, query: str, k: int = 10) -> RetrievalResult:
         start = time.perf_counter()
-        return _result(query, self.rank(query, k), start)
+        return self._search(query, k, start)
+
+    def _search(self, query: str, k: int, start: float) -> RetrievalResult:
+        """search() 與模組層 search() 共用；start 由呼叫端量，模組層要把載入索引算進去。"""
+        tokens = self.query_tokens(query)
+        hits = self._rank_tokens(tokens, k)
+        terms = self._query_terms(query, tokens)
+        latency_ms = (time.perf_counter() - start) * 1000
+        return RetrievalResult(
+            query=query, retriever="bm25", hits=hits, query_terms=terms, latency_ms=latency_ms
+        )
 
 
-def _result(query: str, hits: list[Hit], start: float) -> RetrievalResult:
-    latency_ms = (time.perf_counter() - start) * 1000
-    return RetrievalResult(query=query, retriever="bm25", hits=hits, latency_ms=latency_ms)
+def term_kind(term: str) -> Literal["char", "bigram", "lexicon", "ascii"]:
+    """依詞的形狀分類。斷詞只會產生這四種：英數一段、漢字單字、相鄰兩字、三字以上的校務詞。"""
+    if term.isascii():
+        return "ascii"
+    if len(term) == 1:
+        return "char"
+    if len(term) == 2:
+        return "bigram"
+    return "lexicon"
 
 
 # ---- 對外 search() ----
@@ -253,4 +300,4 @@ def _get_retriever() -> BM25Retriever:
 def search(query: str, k: int = 10) -> RetrievalResult:
     """對外介面。第一次呼叫才載入 chunks、建索引，時間算進 latency_ms（見 schemas）。"""
     start = time.perf_counter()
-    return _result(query, _get_retriever().rank(query, k), start)
+    return _get_retriever()._search(query, k, start)
