@@ -151,6 +151,48 @@ def test_mixed_marker_keeps_only_valid(retrieval: RetrievalResult):
     assert ans.answer == "見（測試）選課辦法第3條。"
 
 
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("見[1] （測試）學則 第1條。", "見（測試）學則第1條。"),
+        ("見[1]（測試）學則第1條。", "見（測試）學則第1條。"),
+        ("見「[2] （測試）選課辦法 第3條」。", "見「（測試）選課辦法第3條」。"),
+        (
+            "見[1] （測試）學則 第1條及[2] （測試）選課辦法 第3條。",
+            "見（測試）學則第1條及（測試）選課辦法第3條。",
+        ),
+    ],
+)
+def test_marker_followed_by_copied_header_is_not_duplicated(
+    retrieval: RetrievalResult, raw: str, expected: str
+):
+    # 模型常把 prompt 裡的條文標題整行抄成「[n] 法規名稱 條號」
+    ans = run(retrieval, FakeLLM(reply(answer=raw)))
+    assert ans.answer == expected
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        # 後面抄的是別條：兩個都要留
+        (
+            "依[1] （測試）選課辦法 第3條。",
+            "依（測試）學則第1條 （測試）選課辦法 第3條。",
+        ),
+        # 「第1條之1」是另一條，不能當成第1條的複本
+        (
+            "依[1] （測試）學則 第1條之1。",
+            "依（測試）學則第1條 （測試）學則 第1條之1。",
+        ),
+    ],
+)
+def test_marker_followed_by_a_different_article_is_kept(
+    retrieval: RetrievalResult, raw: str, expected: str
+):
+    ans = run(retrieval, FakeLLM(reply(answer=raw)))
+    assert ans.answer == expected
+
+
 def test_include_chapter_passed_to_prompt(retrieval: RetrievalResult):
     chapter = retrieval.hits[0].chunk.chapter
     assert chapter is not None
