@@ -1,6 +1,8 @@
 """測試 regrag.ingest 的 manifest 入口 load_latest_main_snapshots。"""
 
 import csv
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -113,3 +115,13 @@ def test_no_main_rows_gives_empty_dict(tmp_path: Path) -> None:
 def test_missing_manifest_raises(tmp_path: Path) -> None:
     with pytest.raises(FileNotFoundError):
         load_latest_main_snapshots(tmp_path / "missing.csv")
+
+
+def test_fetch_runs_as_module_without_runtime_warning() -> None:
+    # regrag.ingest 若在套件層級載入到 fetch，python -m 執行它時會跳 RuntimeWarning
+    result = subprocess.run(
+        [sys.executable, "-W", "error::RuntimeWarning", "-m", "regrag.ingest.fetch", "--help"],
+        capture_output=True,
+    )
+
+    assert result.returncode == 0, result.stderr.decode("utf-8", errors="replace")

@@ -2,10 +2,11 @@
 
 import csv
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 
-from regrag.ingest.fetch import MAIN_EXT, snapshot_path
+# 盤點表的 format 對應法規本文應有的副檔名
+MAIN_EXT = {"html": "html", "pdf-text": "pdf", "pdf-scan": "pdf"}
 
 
 @dataclass(frozen=True)
@@ -17,6 +18,13 @@ class SnapshotRecord:
     fetched_at: str  # ISO 擷取時間
     sha256: str  # 原始檔 SHA-256
     path: Path  # 本地快照檔案路徑
+
+
+def snapshot_path(raw_dir: Path, doc_id: str, day: date, ext: str, n: int | None = None) -> Path:
+    """回傳快照路徑；n 是沿革連結的順序，法規本文傳 None。"""
+    prefix = "" if n is None else "history-"
+    suffix = "" if n is None else f"-{n}"
+    return raw_dir / doc_id / f"{prefix}{day:%Y%m%d}{suffix}.{ext}"
 
 
 def load_latest_main_snapshots(
