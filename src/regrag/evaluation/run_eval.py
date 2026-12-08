@@ -28,17 +28,18 @@ Qrels = dict[str, dict[str, int]]  # qid → {chunk_id: 分數}
 Run = dict[str, list[str]]  # qid → 依 rank 排好的 chunk_id
 
 METRICS = ("recall@5", "mrr", "ndcg@10")
+MAX_GRADE = 2  # guidelines 的分級：0 不相關／1 相關但不夠／2 直接能答
 
 
 def load_qrels(path: str | Path) -> Qrels:
-    """讀 TREC qrels：`qid 0 chunk_id 分數`。分數 0 的行不算相關，直接略過。"""
+    """讀 TREC qrels：`qid 0 chunk_id 分數`（0～2）。分數 0 的行不算相關，直接略過。"""
     qrels: Qrels = defaultdict(dict)
     seen: set[tuple[str, str]] = set()  # 含 0 分的行，用來抓重複標註
     for no, fields in _rows(path, 4):
         qid, _, chunk_id, grade_text = fields
         grade = _to_int(grade_text, path, no)
-        if grade < 0:
-            raise ValueError(f"{path}:{no} 分數不可為負：{grade}")
+        if not 0 <= grade <= MAX_GRADE:
+            raise ValueError(f"{path}:{no} 分數只能是 0～{MAX_GRADE}：{grade}")
         if (qid, chunk_id) in seen:
             raise ValueError(f"{path}:{no} {qid} 重複標註 {chunk_id}")
         seen.add((qid, chunk_id))

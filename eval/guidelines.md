@@ -45,6 +45,14 @@ dev set 在 11/26 凍結（tag `dev-v1`），之後才開始調參。先出題�
 
 - 在 `chunks.jsonl` 用關鍵字搜尋，把候選條文全部看過。不要只看系統的 top-k，否則系統漏掉的條文永遠不會被標到。
 - 每題兩人獨立標註（出題者 + ④），不一致就討論後定案。Cohen's kappa 先當參考，低於 0.6 代表準則不夠清楚。
+  兩份 qrels 用 `uv run python -m regrag.evaluation.agreement A.qrels B.qrels --pool 候選清單.txt` 比對，
+  會印出重疊率、kappa 與分數不同的條文；只比兩人都標過的題目。
+  - 候選清單是兩人都看過的條文（每行 `qid chunk_id`），用來補上「兩人都判不相關」的部分；
+    沒有候選清單就只算重疊率。有標註不在清單裡時不算 kappa（代表清單和實際看過的對不上）。
+  - 候選清單要在標註前定好：每題用同一組關鍵字搜尋 `chunks.jsonl` 的結果，兩人拿同一份標註表。
+    不可事後增減。
+  - kappa 會隨清單大小改變：多放明顯不相關的條文，kappa 就會變高。報告 kappa 時一併附上
+    候選清單筆數與重疊率。
 - 無解題沒有 qrels，`answerable` 設為 false，用來算拒答率。
 - Recall@5 和 MRR：分數 ≥ 1 都算相關；nDCG@10 用 0／1／2 分級分數。
 - 格式為 TREC qrels：`qid 0 chunk_id 分數`，見 `tests/fixtures/dev.qrels`。
