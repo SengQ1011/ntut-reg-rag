@@ -184,3 +184,31 @@ def test_applied_programs_lists_the_filter() -> None:
     assert applied_programs("研究生學分？", default_program="研究所") == ["研究所"]
     assert applied_programs("最多修幾學分？") == []
     assert applied_programs("研究生學分？", default_program="大學部") == []  # 要先問
+
+
+@pytest.mark.parametrize(
+    ("program", "kept"),
+    [("大學部", True), ("研究所", True), ("碩士在職專班", True), ("五專部", False)],
+)
+def test_keep_programs_lets_graduates_follow_undergraduate_leave_rules(
+    fake_chunks: list[Chunk],
+    make_retrieval,
+    monkeypatch: pytest.MonkeyPatch,
+    program: str,
+    kept: bool,
+) -> None:
+    """學則寫研究生的請假、休學、復學比照辦理，那幾條雖在大學部篇也要留給研究生。"""
+    leave = _chunk(fake_chunks[0], "leave", CHAPTERS["大學部"])
+    other = _chunk(fake_chunks[0], "other", CHAPTERS["大學部"])
+    monkeypatch.setattr(programs_module, "GRADUATE_FOLLOWS", frozenset({leave.chunk_id}))
+
+    result = keep_programs(make_retrieval("休學", [leave, other]), frozenset({program}), k=5)
+
+    assert (leave.chunk_id in [h.chunk_id for h in result.hits]) is kept
+    assert (other.chunk_id in [h.chunk_id for h in result.hits]) is (program == "大學部")
+
+
+def test_graduate_follows_lists_real_undergraduate_leave_articles() -> None:
+    assert programs_module.GRADUATE_FOLLOWS == {
+        f"ntut-academic-regulations#art{n}" for n in (35, 37, 40, 41, 42)
+    }

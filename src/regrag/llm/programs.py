@@ -52,6 +52,12 @@ DOC_PROGRAMS: dict[str, frozenset[Program]] = {
     "ntut-graduate-research-achievement-award": _GRADUATE,
 }
 
+# 學則第七十、八十四條：研究生的請假、休學、復學及違規處置比照本學則有關條文辦理。
+# 實際內容在大學部篇第四章，退學另有規定（第七十一、八十五條）所以不含。
+GRADUATE_FOLLOWS: frozenset[str] = frozenset(
+    f"ntut-academic-regulations#art{n}" for n in (35, 37, 40, 41, 42)
+)
+
 # 問題裡的說法 → 可能的學制。長的先比對，比對到的字不再給短的用
 _KEYWORDS: dict[str, frozenset[Program]] = {
     "進修部研究所碩士在職專班": frozenset({"碩士在職專班"}),
@@ -123,6 +129,8 @@ def _applies_to(chunk: Chunk, programs: frozenset[Program]) -> bool:
     """這條對選的學制適不適用；沒標學制的條文都適用。"""
     program = program_of(chunk)
     limited = frozenset({program}) if program else DOC_PROGRAMS.get(chunk.doc_id)
+    if limited is not None and chunk.chunk_id in GRADUATE_FOLLOWS:
+        limited = limited | _GRADUATE
     return limited is None or bool(limited & programs)
 
 
