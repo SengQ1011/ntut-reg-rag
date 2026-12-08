@@ -5,11 +5,10 @@ import csv
 import json
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import datetime
 from pathlib import Path
 
 from regrag.ingest.chunker import chunk_text
-from regrag.ingest.fetch import MAIN_EXT, snapshot_path
+from regrag.ingest.manifest import SnapshotRecord, load_latest_main_snapshots
 from regrag.ingest.parse_pdf import (
     ParsedDocument,
     find_cross_article_applies_to,
@@ -32,53 +31,12 @@ V0_DOC_IDS: tuple[str, ...] = (
 
 
 @dataclass(frozen=True)
-class SnapshotRecord:
-    """單份法規最新的主要快照紀錄。"""
-
-    doc_id: str  # 法規代碼
-    url: str  # 原始下載連結
-    fetched_at: str  # ISO 擷取時間
-    sha256: str  # 原始檔 SHA-256
-    path: Path  # 本地快照檔案路徑
-
-
-@dataclass(frozen=True)
 class BuildSummary:
     """建置 chunks.jsonl 後的統計與問題紀錄。"""
 
     chunk_count: int  # 輸出的有效條文總數
     doc_counts: dict[str, tuple[int, int]]  # 各法規的（有效條數, 刪除條數）對應表，鍵為 doc_id
     issues: list[str]  # 解析與切分過程記錄的問題清單
-
-
-def load_latest_main_snapshots(
-    manifest_path: Path,
-    raw_dir: Path,
-    formats: dict[str, str] | None = None,
-) -> dict[str, SnapshotRecord]:
-    """讀取 manifest.csv，為每個 doc_id 選出 kind=main 且 fetched_at 最新的快照。"""
-    latest: dict[str, SnapshotRecord] = {}
-    with open(manifest_path, encoding="utf-8", newline="") as f:
-        for row in csv.DictReader(f):
-            if row.get("kind") != "main":
-                continue
-            doc_id = row["doc_id"]
-            fetched_at = row["fetched_at"]
-            if doc_id in latest and fetched_at <= latest[doc_id].fetched_at:
-                continue
-            day = datetime.fromisoformat(fetched_at).date()
-            fmt = (formats or {}).get(doc_id, "")
-            ext = MAIN_EXT.get(fmt) or (
-                "html" if row["url"].lower().endswith((".html", ".htm", ".php")) else "pdf"
-            )
-            latest[doc_id] = SnapshotRecord(
-                doc_id=doc_id,
-                url=row["url"],
-                fetched_at=fetched_at,
-                sha256=row["sha256"],
-                path=snapshot_path(raw_dir, doc_id, day, ext),
-            )
-    return latest
 
 
 def _build_doc_chunks(
