@@ -7,7 +7,7 @@ import logging
 from dataclasses import dataclass
 from typing import Any
 
-from regrag.llm.ollama import OllamaContextOverflowError, OllamaError
+from regrag.llm.ollama import OllamaContextOverflowError, OllamaError, OllamaUnavailableError
 from regrag.llm.parsing import LLMOutputError
 
 
@@ -29,8 +29,12 @@ def classify(exc: Exception) -> ApiError:
     if isinstance(exc, LLMOutputError):
         # 生成有隨機性，重送常常就好
         return ApiError(502, "模型回答格式有誤，請再試一次", True, logging.WARNING)
+    if isinstance(exc, OllamaUnavailableError):
+        # 服務沒開或逾時，恢復後重送就好
+        return ApiError(503, "模型服務暫時無法使用，請稍後再試", True, logging.ERROR)
     if isinstance(exc, OllamaError):
-        return ApiError(503, "模型服務暫時無法使用，請稍後再試", False, logging.ERROR)
+        # 模型沒 pull、Ollama 回報錯誤等：要有人處理，重送也一樣失敗，所以不給重試
+        return ApiError(500, "模型服務發生錯誤，請通知管理員", False, logging.ERROR)
     return ApiError(500, "系統發生錯誤，請稍後再試", False, logging.ERROR)
 
 

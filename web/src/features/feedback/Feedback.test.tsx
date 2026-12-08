@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
@@ -24,33 +24,39 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
+function setup(refused = false) {
+  const onToast = vi.fn()
+  render(<Feedback requestId={RID} refused={refused} answerText="回答" onToast={onToast} />)
+  return { user: userEvent.setup(), onToast }
+}
+
 describe('Feedback', () => {
   it('sends a thumbs up right away and thanks the user', async () => {
     const fetchMock = serve(204)
-    const user = userEvent.setup()
-    render(<Feedback requestId={RID} refused={false} />)
+    const { user, onToast } = setup()
 
     await user.click(screen.getByRole('button', { name: '有幫助' }))
 
-    expect(await screen.findByText('謝謝你的回饋！')).toBeInTheDocument()
+    await waitFor(() => expect(onToast).toHaveBeenCalledWith('感謝回饋'))
     expect(sentBody(fetchMock)).toEqual({ request_id: RID, rating: 'up' })
-    expect(screen.queryByRole('button', { name: '有幫助' })).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: '有幫助' }))
+    expect(fetchMock).toHaveBeenCalledTimes(1)
   })
 
   it('asks why on thumbs down and sends the reason and comment', async () => {
     const fetchMock = serve(204)
-    const user = userEvent.setup()
-    render(<Feedback requestId={RID} refused={false} />)
+    const { user, onToast } = setup()
 
     await user.click(screen.getByRole('button', { name: '沒幫助' }))
     expect(fetchMock).not.toHaveBeenCalled()
-    expect(screen.queryByRole('radio', { name: /校規其實有規定/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /校規其實有規定/ })).not.toBeInTheDocument()
 
-    await user.click(screen.getByRole('radio', { name: '引用的條文不對' }))
+    await user.click(screen.getByRole('button', { name: '引用的條文不對' }))
     await user.type(screen.getByLabelText('補充說明（選填）'), '  應該是第 38 條  ')
     await user.click(screen.getByRole('button', { name: '送出回饋' }))
 
-    expect(await screen.findByText('謝謝你的回饋！')).toBeInTheDocument()
+    await waitFor(() => expect(onToast).toHaveBeenCalledWith('感謝回饋，我們會參考改進'))
     expect(sentBody(fetchMock)).toEqual({
       request_id: RID,
       rating: 'down',
@@ -61,42 +67,62 @@ describe('Feedback', () => {
 
   it('allows thumbs down without a reason or comment', async () => {
     const fetchMock = serve(204)
-    const user = userEvent.setup()
-    render(<Feedback requestId={RID} refused={false} />)
+    const { user, onToast } = setup()
 
     await user.click(screen.getByRole('button', { name: '沒幫助' }))
     await user.click(screen.getByRole('button', { name: '送出回饋' }))
 
-    await screen.findByText('謝謝你的回饋！')
+    await waitFor(() => expect(onToast).toHaveBeenCalledWith('感謝回饋，我們會參考改進'))
     expect(sentBody(fetchMock)).toEqual({ request_id: RID, rating: 'down' })
   })
 
   it('offers "should have answered" only for a refused answer', async () => {
     serve()
-    const user = userEvent.setup()
-    render(<Feedback requestId={RID} refused />)
+    const { user } = setup(true)
 
     await user.click(screen.getByRole('button', { name: '沒幫助' }))
 
-    expect(screen.getByRole('radio', { name: /校規其實有規定/ })).toBeInTheDocument()
-    expect(screen.queryByRole('radio', { name: '回答內容錯誤' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('radio', { name: /硬回答/ })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /校規其實有規定/ })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '回答內容錯誤' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /硬回答/ })).not.toBeInTheDocument()
   })
 
   it('keeps the form and shows an error when sending fails, then retries', async () => {
     const fetchMock = serve(500, 204)
-    const user = userEvent.setup()
-    render(<Feedback requestId={RID} refused={false} />)
+    const { user, onToast } = setup()
 
     await user.click(screen.getByRole('button', { name: '沒幫助' }))
-    await user.click(screen.getByRole('radio', { name: '回答內容錯誤' }))
+    await user.click(screen.getByRole('button', { name: '回答內容錯誤' }))
     await user.click(screen.getByRole('button', { name: '送出回饋' }))
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('回饋沒有送出')
-    expect(screen.getByRole('radio', { name: '回答內容錯誤' })).toBeChecked()
+    await waitFor(() => expect(onToast).toHaveBeenCalledWith('回饋沒有送出，請再試一次'))
+    expect(screen.getByRole('button', { name: '回答內容錯誤' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
 
     await user.click(screen.getByRole('button', { name: '送出回饋' }))
-    expect(await screen.findByText('謝謝你的回饋！')).toBeInTheDocument()
+    await waitFor(() => expect(onToast).toHaveBeenCalledWith('感謝回饋，我們會參考改進'))
     expect(sentBody(fetchMock, 1)).toEqual(sentBody(fetchMock, 0))
+  })
+
+  it('lets the user unselect a reason', async () => {
+    const fetchMock = serve(204)
+    const { user, onToast } = setup()
+
+    await user.click(screen.getByRole('button', { name: '沒幫助' }))
+    await user.click(screen.getByRole('button', { name: '其他' }))
+    await user.click(screen.getByRole('button', { name: '其他' }))
+    await user.click(screen.getByRole('button', { name: '送出回饋' }))
+
+    await waitFor(() => expect(onToast).toHaveBeenCalled())
+    expect(sentBody(fetchMock)).toEqual({ request_id: RID, rating: 'down' })
+  })
+
+  it('copies the answer', async () => {
+    const { user, onToast } = setup()
+    await user.click(screen.getByRole('button', { name: '複製回答' }))
+    await waitFor(() => expect(onToast).toHaveBeenCalledWith('已複製回答'))
+    expect(await navigator.clipboard.readText()).toBe('回答')
   })
 })

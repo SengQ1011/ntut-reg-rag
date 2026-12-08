@@ -1,0 +1,312 @@
+/* 多個元件共用的互動樣式；顏色一律用 index.css 的變數。 */
+
+.focusable:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+.icon-btn {
+  display: flex;
+  width: 44px;
+  height: 44px;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--border-card);
+  border-radius: 10px;
+  background: var(--bg-surface);
+  color: var(--fg-default);
+}
+.icon-btn:hover:not([aria-disabled='true']) {
+  background: var(--bg-hover);
+}
+.answer-card {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding: 28px 32px;
+  border: 1px solid var(--border-card);
+  border-radius: 16px 16px 16px 4px;
+  background: var(--bg-surface);
+}
+.answer-text {
+  font-size: 17px;
+  line-height: 1.9;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 760px) {
+  .answer-card {
+    padding: 20px 18px;
+  }
+  .answer-text {
+    font-size: 16px;
+    line-height: 1.85;
+  }
+}
+.open-link {
+  display: inline-flex;
+  min-height: 36px;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 4px;
+  padding: 0 12px;
+  border: 1px solid var(--border-control);
+  border-radius: 8px;
+  background: var(--bg-surface);
+  color: var(--fg-accent);
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.open-link:hover {
+  border-color: var(--border-accent);
+  background: var(--bg-accent-soft);
+  color: var(--fg-accent-hover);
+}
+/* 圖示看起來 36px（照設計稿），可點範圍用 ::after 撐到 44px */
+.act-btn {
+  position: relative;
+  display: flex;
+  width: 36px;
+  height: 36px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+  color: var(--fg-muted);
+}
+.act-btn::after {
+  position: absolute;
+  inset: -4px;
+  content: '';
+}
+.act-btn:hover:not([aria-disabled='true']),
+.act-btn[aria-pressed='true'] {
+  background: var(--bg-hover);
+  color: var(--fg-default);
+}
+.act-btn[aria-disabled='true'] {
+  cursor: default;
+}
+.composer {
+  border: 1px solid var(--border-control);
+  border-radius: 28px;
+  background: var(--bg-surface);
+  box-shadow: 0 4px 20px var(--shadow-08);
+}
+.composer:focus-within {
+  border-color: var(--border-accent);
+  box-shadow: 0 4px 20px var(--shadow-accent-16);
+}
+.chat-scroller {
+  position: relative;
+  min-height: 0;
+  flex: 1 1 auto;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+  mask-image: linear-gradient(to bottom, transparent 0, #000 56px);
+}
+@media (max-width: 760px) {
+  .chat-scroller {
+    scrollbar-width: none;
+  }
+}
+.toast {
+  position: absolute;
+  bottom: 128px;
+  left: 50%;
+  z-index: 7;
+  border-radius: 999px;
+  box-shadow: 0 6px 20px var(--shadow-20);
+}
+.composer-dock {
+  background: linear-gradient(to top, var(--bg-page) 62%, var(--bg-page-fade));
+}
+/* ── 題目導覽（桌機） ── */
+.question-rail {
+  position: absolute;
+  top: 50%;
+  right: 32px;
+  z-index: 5;
+  display: flex;
+  /* 題目很多時圓點跟著縮，不要蓋到標題列和輸入框 */
+  max-height: calc(100dvh - 240px);
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+.rail-node {
+  position: relative;
+  display: flex;
+  width: 32px;
+  height: 32px;
+  min-height: 10px;
+  flex: 0 1 32px;
+  align-items: center;
+  justify-content: center;
+}
+.rail-node::after {
+  position: absolute;
+  inset: -3px -6px;
+  content: '';
+}
+.rail-node:focus-visible {
+  border-radius: 999px;
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+.rail-dot {
+  width: 10px;
+  height: 10px;
+  border: 2px solid var(--border-strong);
+  border-radius: 999px;
+  background: var(--bg-surface);
+}
+.rail-dot.on {
+  border-color: var(--bg-accent);
+  background: var(--bg-accent);
+  box-shadow: 0 0 0 4px var(--shadow-accent-ring);
+}
+.rail-node:hover .rail-dot {
+  border-color: var(--border-accent);
+}
+.rail-tip {
+  position: absolute;
+  top: 50%;
+  right: 40px;
+  width: max-content;
+  max-width: min(420px, 60vw);
+  padding: 6px 12px;
+  border-radius: 8px;
+  background: var(--bg-inverse);
+  color: var(--fg-on-accent);
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+  opacity: 0;
+  transform: translateY(-50%);
+}
+.rail-node:hover .rail-tip,
+.rail-node:focus-visible .rail-tip {
+  opacity: 1;
+}
+@media (max-width: 1040px) {
+  .question-rail {
+    right: 6px;
+  }
+  .rail-node {
+    width: 24px;
+  }
+  .rail-tip {
+    right: 32px;
+  }
+}
+@media (max-width: 760px) {
+  .question-rail {
+    display: none;
+  }
+}
+
+/* ── 跳轉膠囊（手機）：桌機完全不顯示，也不影響輸入膠囊 ── */
+.jump-pill {
+  display: none;
+}
+@media (max-width: 760px) {
+  .composer-flip {
+    position: relative;
+    overflow: hidden;
+    border-radius: 28px;
+    box-shadow: 0 4px 20px var(--shadow-08);
+  }
+  .composer-flip.navigating {
+    box-shadow: 0 4px 16px var(--shadow-22);
+  }
+  .composer-flip .composer {
+    box-shadow: none;
+  }
+  .jump-pill {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    border-radius: 28px;
+    background: var(--bg-inverse);
+    color: var(--fg-on-accent);
+  }
+}
+.jump-btn {
+  display: flex;
+  width: 64px;
+  min-height: 56px;
+  align-items: center;
+  align-self: stretch;
+  justify-content: center;
+}
+.jump-btn[aria-disabled='true'] {
+  cursor: default;
+  opacity: 0.35;
+}
+.jump-pill button:focus-visible {
+  border-radius: 28px;
+  outline: 2px solid var(--fg-on-inverse-accent);
+  outline-offset: -4px;
+}
+
+/* ── 抽屜、底部面板 ── */
+.scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  background: var(--bg-scrim);
+}
+.bottom-sheet {
+  position: fixed;
+  inset: auto 0 0;
+  z-index: 31;
+  border-radius: 20px 20px 0 0;
+  background: var(--bg-surface);
+  color: var(--fg-default);
+  box-shadow: 0 -8px 28px var(--shadow-18);
+  scrollbar-width: none; /* 照樣能捲，只是不顯示捲軸 */
+}
+.side-drawer {
+  position: fixed;
+  inset: 0 0 0 auto;
+  z-index: 31;
+  display: flex;
+  width: 440px;
+  max-width: 100%;
+  flex-direction: column;
+  background: var(--bg-surface);
+  color: var(--fg-default);
+  box-shadow: -8px 0 28px var(--shadow-18);
+}
+@media (max-width: 760px) {
+  .side-drawer {
+    inset: auto 0 0;
+    width: auto;
+    /* 固定高度，搜尋結果變少時面板不會跳 */
+    height: 62dvh;
+    max-height: 92dvh;
+    border-radius: 20px 20px 0 0;
+    box-shadow: 0 -8px 28px var(--shadow-18);
+  }
+  .side-drawer.full {
+    height: 92dvh;
+  }
+  /* 不顯示捲軸，用底部淡出表示下面還有；底部留白和淡出一樣高，捲到底時最後一列不會被淡掉 */
+  .sheet-list {
+    padding-bottom: 48px;
+    scrollbar-width: none;
+    mask-image: linear-gradient(to top, transparent 0, #000 48px);
+  }
+}
+.drawer-search:focus-within {
+  border-color: var(--border-accent);
+  box-shadow: 0 0 0 3px var(--shadow-accent-14);
+}
+.bottom-sheet:focus,
+.side-drawer:focus {
+  outline: none;
+}

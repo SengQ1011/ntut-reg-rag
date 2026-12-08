@@ -11,7 +11,7 @@
   | `Chunk`（data/chunks.jsonl） | ① | `regrag.ingest.load_chunks(path) -> list[Chunk]` |
   | 法規快照紀錄（data/manifest.csv） | ① | `regrag.ingest.load_latest_main_snapshots(manifest_path) -> dict[str, SnapshotRecord]`：每部法規最新的本文快照，抓取日期看 `fetched_at` |
   | `RetrievalResult` | ② | `regrag.retrieval.search(query, k=10) -> RetrievalResult` |
-  | `Answer` | ③ | `regrag.llm.answer(query, k=5, backend="ollama") -> Answer`；要先拿到檢索結果再拿回答時用 `regrag.llm.answer_steps(query, k=5, backend="ollama")` |
+  | `Answer` | ③ | `regrag.llm.answer(query, k=5, backend="ollama") -> Answer`；要先拿到檢索結果再拿回答時用 `regrag.llm.answer_steps(query, k=5, backend="ollama", program=None, clarify=False)`，`clarify=True` 時第二步可能是 `Clarification` 而不是 `Answer` |
   | `DevQuery`（eval/dev.jsonl、eval/holdout.jsonl） | ④ | `regrag.evaluation.load_queries(path) -> list[DevQuery]`（待 ④ 搬過去，目前在 `evaluation/run_eval.py`，② 的 `runfile.py` 另有一份要刪） |
   | TREC run 檔（eval/runs/*.trec） | ④ 定格式（eval/guidelines.md），② 寫、④ 讀 | 兩邊要有往返測試：② 寫出的檔案 ④ 讀得回來 |
 
@@ -49,10 +49,12 @@
 - 評估：uv run python -m regrag.evaluation.run_eval --run eval/runs/xxx.trec [--qrels eval/dev.qrels] [--per-query]
 - 回歸檢查（CI 也跑）：uv run python -m regrag.evaluation.regression --run eval/runs/bm25.trec [--update]
 - 啟動 API（含 build 好的網頁）：uv run python -m regrag.api（request log 寫到 logs/）
-- 網頁開發：先啟動 API，再 cd web && npm install && npm run dev（/ask 等請求會轉給 :8000）
+- 網頁開發：先啟動 API，再 cd web && npm install && npm run dev，開它印出的網址（通常是 http://localhost:5173），改了會自動更新（/ask 等請求會轉給 :8000；API 不在 8000 就先設 REGRAG_API=http://127.0.0.1:8010）
 - 網頁 build：cd web && npm run build，之後 uv run python -m regrag.api 就能直接開網頁
 - 網頁除錯：網址加 ?debug（例如 http://127.0.0.1:8000/?debug）顯示 k 值、檢索分數、模型與 request ID
 - 重新產生 API 型別：cd web && npm run gen:api
+- 重新產生收錄的法規清單（data/chunks.jsonl 或 data/manifest.csv 改了要跑，CI 會檢查）：cd web && npm run gen:regulations
+- 開網頁給人看：照 README「開網頁」
 - 雙人標註一致性：uv run python -m regrag.evaluation.agreement A.qrels B.qrels [--pool 候選清單.txt]
 
 ## 程式風格

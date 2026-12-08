@@ -1,9 +1,10 @@
-import { useState, type FormEvent } from 'react'
-import { ThumbsDown, ThumbsUp } from 'lucide-react'
+import { useId, useState, type FormEvent, type ReactNode } from 'react'
+import { Copy, ThumbsDown, ThumbsUp } from 'lucide-react'
 
 import { sendFeedback } from '@/api/client'
-import { Button } from '@/components/ui/button'
 import { FEEDBACK_LIMITS, type FeedbackReason, type FeedbackRequest } from '@/api/types'
+import { Expandable } from '@/components/Expandable'
+import { copyText } from '@/lib/clipboard'
 
 /** 原因依回答類型分開：答了的可能答錯、引錯或不該答；拒答的可能其實該答 */
 const ANSWERED_REASONS: [FeedbackReason, string][] = [
@@ -17,72 +18,112 @@ const REFUSED_REASONS: [FeedbackReason, string][] = [
   ['other', '其他'],
 ]
 
-type Status = 'idle' | 'sending' | 'sent' | 'error'
+const THANKS_UP = '感謝回饋'
+const THANKS_DOWN = '感謝回饋，我們會參考改進'
+const SEND_FAILED = '回饋沒有送出，請再試一次'
 
 interface FeedbackProps {
   /** 被評分那次回答的 X-Request-ID */
   requestId: string
   refused: boolean
+  /** 複製鈕要複製的文字 */
+  answerText: string
+  onToast: (text: string) => void
 }
 
-/** 回答下方的 👍／👎。👍 直接送；👎 先問原因（選填）再送。每個回答只收一次。 */
-export function Feedback({ requestId, refused }: FeedbackProps) {
+/** 回答卡片下方的動作列：複製、👍、👎。👍 直接送；👎 先問原因（選填）再送。每個回答只收一次。 */
+export function Feedback({ requestId, refused, answerText, onToast }: FeedbackProps) {
   const [askingWhy, setAskingWhy] = useState(false)
-  const [status, setStatus] = useState<Status>('idle')
+  const [sending, setSending] = useState(false)
+  const [sent, setSent] = useState<FeedbackRequest['rating'] | null>(null)
+  const locked = sending || sent !== null
 
   const send = async (request: FeedbackRequest) => {
-    setStatus('sending')
+    setSending(true)
     try {
       await sendFeedback(request)
-      setStatus('sent')
+      setSent(request.rating)
+      setAskingWhy(false)
+      onToast(request.rating === 'up' ? THANKS_UP : THANKS_DOWN)
     } catch {
-      setStatus('error')
+      onToast(SEND_FAILED)
+    } finally {
+      setSending(false)
     }
   }
-
-  if (status === 'sent') {
-    return <p className="text-sm text-muted-foreground">謝謝你的回饋！</p>
+  const copy = async () => {
+    const copied = await copyText(answerText)
+    onToast(copied ? '已複製回答' : '沒有複製成功，請手動選取文字')
   }
-  const sending = status === 'sending'
+
   return (
-    <div className="flex flex-col gap-2 border-t pt-3 text-sm">
-      <div className="flex items-center gap-1 text-muted-foreground">
-        <span className="mr-1">這個回答有幫助嗎？</span>
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          aria-label="有幫助"
-          disabled={sending}
+    <div className="-mt-3 flex flex-col gap-2 px-1.5">
+      <div className="flex items-center gap-2">
+        <ActionButton label="複製回答" title="複製" onClick={() => void copy()}>
+          <Copy size={16} aria-hidden="true" />
+        </ActionButton>
+        <ActionButton
+          label="有幫助"
+          pressed={sent === 'up'}
+          disabled={locked}
           onClick={() => void send({ request_id: requestId, rating: 'up' })}
         >
-          <ThumbsUp />
-        </Button>
-        <Button
-          variant={askingWhy ? 'secondary' : 'ghost'}
-          size="icon-sm"
-          aria-label="沒幫助"
-          aria-pressed={askingWhy}
-          disabled={sending}
-          onClick={() => setAskingWhy(true)}
+          <ThumbsUp size={16} aria-hidden="true" />
+        </ActionButton>
+        <ActionButton
+          label="沒幫助"
+          pressed={askingWhy || sent === 'down'}
+          disabled={locked}
+          onClick={() => setAskingWhy(!askingWhy)}
         >
-          <ThumbsDown />
-        </Button>
+          <ThumbsDown size={16} aria-hidden="true" />
+        </ActionButton>
       </div>
-      {askingWhy && (
-        <WhyForm
-          reasons={refused ? REFUSED_REASONS : ANSWERED_REASONS}
-          sending={sending}
-          onSubmit={(reason, comment) =>
-            void send({ request_id: requestId, rating: 'down', reason, comment })
-          }
-        />
-      )}
-      {status === 'error' && (
-        <p role="alert" className="text-amber-700">
-          回饋沒有送出，請再試一次
-        </p>
+      {sent === null && (
+        <Expandable open={askingWhy}>
+          <WhyForm
+            reasons={refused ? REFUSED_REASONS : ANSWERED_REASONS}
+            sending={sending}
+            onSubmit={(reason, comment) =>
+              void send({ request_id: requestId, rating: 'down', reason, comment })
+            }
+          />
+        </Expandable>
       )}
     </div>
+  )
+}
+
+interface ActionButtonProps {
+  label: string
+  title?: string
+  pressed?: boolean
+  disabled?: boolean
+  onClick: () => void
+  children: ReactNode
+}
+
+/** 用 aria-disabled 而不是 disabled：送出後焦點才不會跳走。 */
+function ActionButton({
+  label,
+  title = label,
+  pressed,
+  disabled,
+  onClick,
+  children,
+}: ActionButtonProps) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      title={title}
+      aria-pressed={pressed}
+      aria-disabled={disabled}
+      onClick={disabled ? undefined : onClick}
+      className="act-btn focusable"
+    >
+      {children}
+    </button>
   )
 }
 
@@ -96,6 +137,7 @@ interface WhyFormProps {
 function WhyForm({ reasons, sending, onSubmit }: WhyFormProps) {
   const [reason, setReason] = useState<FeedbackReason | undefined>(undefined)
   const [comment, setComment] = useState('')
+  const commentId = useId() // 畫面上同時有很多題，id 不能重複
 
   const submit = (event: FormEvent) => {
     event.preventDefault()
@@ -103,41 +145,40 @@ function WhyForm({ reasons, sending, onSubmit }: WhyFormProps) {
   }
 
   return (
-    <form onSubmit={submit} className="flex flex-col gap-2 rounded-lg bg-muted/50 p-3">
+    <form onSubmit={submit} className="flex flex-col gap-2.5 rounded-xl bg-(--bg-skeleton) p-3.5">
       <fieldset className="flex flex-wrap gap-2">
-        <legend className="mb-2 text-muted-foreground">哪裡有問題？（選填）</legend>
+        <legend className="mb-2 text-[13px] text-(--fg-muted)">哪裡有問題？（選填）</legend>
         {reasons.map(([value, label]) => (
-          <label
+          <button
             key={value}
-            className="cursor-pointer rounded-full border bg-background px-3 py-1 has-checked:border-primary has-checked:text-primary has-focus-visible:ring-2 has-focus-visible:ring-ring/50"
+            type="button"
+            aria-pressed={reason === value}
+            onClick={() => setReason(reason === value ? undefined : value)}
+            className="focusable min-h-11 rounded-full border border-(--border-control) bg-(--bg-surface) px-3.5 text-sm aria-pressed:border-(--border-accent) aria-pressed:bg-(--bg-accent-soft) aria-pressed:font-bold aria-pressed:text-(--fg-accent)"
           >
-            <input
-              type="radio"
-              name="reason"
-              value={value}
-              checked={reason === value}
-              onChange={() => setReason(value)}
-              className="sr-only"
-            />
             {label}
-          </label>
+          </button>
         ))}
       </fieldset>
-      <label htmlFor="feedback-comment" className="sr-only">
+      <label htmlFor={commentId} className="sr-only">
         補充說明（選填）
       </label>
       <textarea
-        id="feedback-comment"
+        id={commentId}
         rows={2}
         value={comment}
         maxLength={FEEDBACK_LIMITS.maxCommentChars}
         onChange={(event) => setComment(event.target.value)}
         placeholder="補充說明（選填），例如正確的條文或你期待的答案"
-        className="resize-none rounded-md border bg-background px-2 py-1 outline-none"
+        className="focusable resize-none rounded-lg border border-(--border-control) bg-(--bg-surface) px-2.5 py-2 text-sm placeholder:text-(--fg-muted)"
       />
-      <Button type="submit" size="sm" disabled={sending} className="self-end">
+      <button
+        type="submit"
+        disabled={sending}
+        className="focusable h-11 self-end rounded-[10px] bg-(--bg-accent) px-[18px] text-[15px] font-bold text-(--fg-on-accent) disabled:opacity-60"
+      >
         送出回饋
-      </Button>
+      </button>
     </form>
   )
 }

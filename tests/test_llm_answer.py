@@ -11,6 +11,7 @@ from regrag import llm
 from regrag import retrieval as retrieval_module
 from regrag.llm import backends
 from regrag.llm.parsing import LLMOutputError
+from regrag.llm.programs import PROGRAMS, Clarification
 from regrag.schemas import Answer, RetrievalResult
 
 REPLY = '{"answer": "應予輔導。", "citations": [1], "refused": false}'
@@ -148,3 +149,84 @@ def test_client_error_raised_before_search(
     with pytest.raises(RuntimeError):
         llm.answer("問題", backend="gemini")
     assert rec.search_calls == []
+
+
+# ---- 學制：反問與篩選（網頁走 clarify=True） ----
+
+GRAD = "第四篇 研究所 第三章 修業年限、學分、成績"
+FIVE = "第八篇 五專部 第三章 修業年限、畢業學分、成績"
+UNDERGRAD = "第二篇 大學部 第三章 修業年限、學分、成績"
+
+
+class CountingLLM(FakeLLM):
+    def __init__(self) -> None:
+        self.prompts: list[str] = []
+
+    def complete(self, prompt: str) -> str:
+        self.prompts.append(prompt)
+        return REPLY
+
+
+@pytest.fixture
+def mixed(fake_chunks, make_retrieval) -> RetrievalResult:
+    """研究所、選課辦法、五專部、大學部各一條（大學部排第 4）。"""
+    base = fake_chunks[0]
+    grad, five, undergrad = (
+        base.model_copy(update={"chunk_id": f"fake-xueze#{name}", "chapter": chapter})
+        for name, chapter in [("grad", GRAD), ("five", FIVE), ("undergrad", UNDERGRAD)]
+    )
+    return make_retrieval("每學期最多修幾學分？", [grad, fake_chunks[1], five, undergrad])
+
+
+def test_mixed_programs_ask_instead_of_answering(patch, mixed, monkeypatch: pytest.MonkeyPatch):
+    rec = patch(mixed)
+    llm_spy = CountingLLM()
+    monkeypatch.setattr(backends, "make_client", lambda backend: llm_spy)
+
+    steps = list(llm.answer_steps(mixed.query, k=3, clarify=True))
+
+    assert steps[0] == mixed
+    assert steps[1] == Clarification(PROGRAMS)
+    assert len(steps) == 2
+    assert llm_spy.prompts == []  # 反問不呼叫 LLM
+    assert rec.search_calls == [(mixed.query, 3)]
+
+
+def test_without_clarify_mixed_programs_still_answer(patch, mixed):
+    """answer() 的行為不變：④ 的端到端評估不會被反問打斷。"""
+    patch(mixed)
+    assert isinstance(llm.answer(mixed.query, k=3), Answer)
+
+
+def test_ambiguous_keyword_asks_with_matching_options(patch, retrieval):
+    patch(retrieval)
+    *_, last = llm.answer_steps("研究生最多修幾學分？", clarify=True)
+    assert last == Clarification(("研究所", "碩士在職專班"))
+
+
+def test_chosen_program_filters_from_bigger_pool(patch, mixed):
+    rec = patch(mixed)
+
+    first, last = llm.answer_steps(mixed.query, k=2, program="大學部", clarify=True)
+
+    # 學制名稱加在問題前面再檢索；交給模型的問題也帶著它
+    assert rec.search_calls == [(f"大學部 {mixed.query}", llm.PROGRAM_POOL_K)]
+    assert [h.chunk_id for h in first.hits] == ["fake-xuanke#art3", "fake-xueze#undergrad"]
+    assert [h.rank for h in first.hits] == [1, 2]
+    assert isinstance(last, Answer)
+    assert last.retrieval == first
+
+
+def test_program_in_query_filters_without_asking(patch, mixed):
+    patch(mixed)
+    first, last = llm.answer_steps("大學部" + mixed.query, k=5, clarify=True)
+    assert "fake-xueze#grad" not in [h.chunk_id for h in first.hits]
+    assert isinstance(last, Answer)
+
+
+def test_all_programs_answers_without_filter(patch, mixed):
+    rec = patch(mixed)
+    first, last = llm.answer_steps(mixed.query, k=4, program="全部", clarify=True)
+    assert rec.search_calls == [(mixed.query, 4)]
+    assert first == mixed
+    assert isinstance(last, Answer)
