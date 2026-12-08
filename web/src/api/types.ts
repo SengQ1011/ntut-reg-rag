@@ -18,15 +18,25 @@ export type ProgramChoice = NonNullable<AskRequest['program']>
 export type Program = Exclude<ProgramChoice, typeof ALL_PROGRAMS>
 /** 和後端 src/regrag/llm/programs.py 的 ALL_PROGRAMS 一致 */
 export const ALL_PROGRAMS = '全部'
+/** 依學則篇次；和後端的 PROGRAMS 一致 */
+export const PROGRAMS = [
+  '大學部',
+  '進修部二年制',
+  '進修部四年制',
+  '研究所',
+  '碩士在職專班',
+  '五專部',
+] as const satisfies readonly Program[]
 
 /**
  * /ask/stream 交給畫面的事件。OpenAPI 描述不了 SSE，所以事件外殼在這裡手寫；
  * 內容（retrieval、answer）仍用產生的型別。欄位要和 src/regrag/api/stream.py 一致。
  */
 export type StreamEvent =
-  | { type: 'retrieval'; requestId: string; retrieval: RetrievalResult }
+  /** programs：這題篩成的學制，空的代表不篩 */
+  | { type: 'retrieval'; requestId: string; retrieval: RetrievalResult; programs: Program[] }
   | { type: 'answer'; requestId: string; answer: Answer }
-  /** 各學制規定不同，要先問使用者是哪個學制；不會再有 answer */
+  /** 問題的說法對到不只一個學制，要先問使用者；不會再有 answer */
   | { type: 'clarify'; requestId: string; options: Program[] }
 
 /** 和後端 src/regrag/api/app.py 的 AskRequest 限制一致。 */

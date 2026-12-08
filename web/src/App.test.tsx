@@ -1,11 +1,12 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { fakeAnswer, fakeRetrieval } from '@/api/fixtures'
 import type { Answer } from '@/api/types'
 import { HISTORY_KEY } from '@/features/history/storage'
 import { UNDO_MS } from '@/features/history/useHistory'
+import { PROGRAM_KEY } from '@/features/program/preference'
 import { REGULATIONS } from '@/features/regulations/regulations'
 
 import App from './App'
@@ -52,6 +53,10 @@ async function askAll(...questions: [string, string][]) {
   return user
 }
 
+beforeEach(() => {
+  window.localStorage.setItem(PROGRAM_KEY, '全部') // 已經選過學制
+})
+
 afterEach(() => {
   vi.useRealTimers()
   vi.unstubAllGlobals()
@@ -71,6 +76,7 @@ describe('asking', () => {
     expect(JSON.parse(fetchMock.mock.calls[0]?.[1].body)).toEqual({
       query: '休學最多可以休幾年？',
       k: 5,
+      default_program: '全部',
     })
   })
 
@@ -127,6 +133,29 @@ describe('asking', () => {
     await user.type(input(), '題二{Enter}')
     await screen.findByText('答二')
     expect(screen.getByText('已中止：你送出了新問題')).toBeInTheDocument()
+  })
+})
+
+describe('first use', () => {
+  it('asks for the program once and shows it in the header and above the answer', async () => {
+    window.localStorage.removeItem(PROGRAM_KEY)
+    const fetchMock = serve(
+      sse(
+        ['retrieval', { request_id: RID, retrieval: fakeRetrieval, programs: ['大學部'] }],
+        ['answer', { request_id: RID, answer: fakeAnswer }],
+      ),
+    )
+    const user = userEvent.setup()
+    render(<App />)
+
+    await user.type(input(), '休學{Enter}')
+    expect(fetchMock).not.toHaveBeenCalled()
+    const group = screen.getByRole('group', { name: '選擇學制' })
+    await user.click(within(group).getByRole('button', { name: '大學部' }))
+
+    expect(await screen.findByText(fakeAnswer.answer)).toBeInTheDocument()
+    expect(screen.getByRole('combobox', { name: '我的學制' })).toHaveValue('大學部')
+    expect(screen.getByText(/學制：大學部/)).toBeInTheDocument()
   })
 })
 

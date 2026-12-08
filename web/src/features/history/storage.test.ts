@@ -78,8 +78,8 @@ describe('saveHistory / loadHistory', () => {
 })
 
 describe('saveHistory / loadHistory program', () => {
-  it('round-trips the chosen program and options', () => {
-    const chosen: Turn = { ...turn('a'), program: '大學部', options: ['大學部', '研究所'] }
+  it('round-trips the chosen and applied programs', () => {
+    const chosen: Turn = { ...turn('a'), program: '大學部', applied: ['大學部'] }
     saveHistory([chosen])
     expect(loadHistory()).toEqual([{ ...chosen, restored: true }])
   })
@@ -92,7 +92,7 @@ describe('saveHistory / loadHistory program', () => {
   it('drops everything when program has the wrong shape', () => {
     saveHistory([turn('a')])
     const saved = JSON.parse(window.localStorage.getItem(HISTORY_KEY) ?? '[]') as object[]
-    window.localStorage.setItem(HISTORY_KEY, JSON.stringify([{ ...saved[0], options: [1] }]))
+    window.localStorage.setItem(HISTORY_KEY, JSON.stringify([{ ...saved[0], applied: [1] }]))
     expect(loadHistory()).toEqual([])
   })
 })

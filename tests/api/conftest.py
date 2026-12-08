@@ -55,7 +55,7 @@ class FakeSteps:
     error 給了就丟：fail_after_retrieval=False 時一開始就丟（例如連不上模型），
     True 時先交出檢索結果再丟（例如 LLM 輸出壞掉）。
     clarification 給了，而且呼叫端要求反問時，交出它代替回答。
-    calls 記 (query, k)；學制與要不要反問另外記在 programs。
+    calls 記 (query, k)；學制與要不要反問另外記在 programs，記住的學制記在 defaults。
     """
 
     def __init__(
@@ -71,11 +71,18 @@ class FakeSteps:
         self.clarification = clarification
         self.calls: list[tuple[str, int]] = []
         self.programs: list[tuple[ProgramChoice | None, bool]] = []
+        self.defaults: list[ProgramChoice | None] = []
 
     def __call__(
-        self, query: str, k: int, program: ProgramChoice | None = None, clarify: bool = False
+        self,
+        query: str,
+        k: int,
+        program: ProgramChoice | None = None,
+        clarify: bool = False,
+        default_program: ProgramChoice | None = None,
     ) -> Iterator[Step]:
         self.calls.append((query, k))
+        self.defaults.append(default_program)
         self.programs.append((program, clarify))
         if self.error is not None and not self.fail_after_retrieval:
             raise self.error

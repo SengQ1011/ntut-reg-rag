@@ -8,7 +8,7 @@ import re
 from dataclasses import dataclass
 from typing import Literal, get_args
 
-from regrag.schemas import Chunk, Hit, RetrievalResult
+from regrag.schemas import Chunk, RetrievalResult
 
 Program = Literal["大學部", "進修部二年制", "進修部四年制", "研究所", "碩士在職專班", "五專部"]
 PROGRAMS: tuple[Program, ...] = get_args(Program)
@@ -114,10 +114,6 @@ def programs_in_query(query: str) -> QueryPrograms:
     return QueryPrograms(programs, any(len(group) > 1 for group in matched))
 
 
-def programs_in_hits(hits: list[Hit]) -> frozenset[Program]:
-    return frozenset(p for hit in hits if (p := program_of(hit.chunk)) is not None)
-
-
 def ordered(programs: frozenset[Program]) -> list[Program]:
     """依學則的篇次排，畫面上的按鈕順序才固定。"""
     return [p for p in PROGRAMS if p in programs]
@@ -146,38 +142,54 @@ class Clarification:
 
 @dataclass(frozen=True)
 class Plan:
-    """檢索前就決定好的做法：filter 有值就照學制篩；ask 有值就直接問，不用看檢索結果。
+    """檢索前就決定好的做法：filter 有值就照學制篩；ask 有值就先問使用者。
 
-    兩者都沒有時，check_hits 決定要不要看前 k 條混了幾個學制再決定問不問。
     search_query：實際拿去檢索、也交給模型的問題。
     """
 
     search_query: str
     filter: frozenset[Program] | None = None
     ask: frozenset[Program] | None = None
-    check_hits: bool = False
 
 
-def plan_for(query: str, program: ProgramChoice | None, clarify: bool) -> Plan:
-    """使用者選了學制就照選的；沒選時看問題怎麼寫。clarify=False 時不問也不自己篩。
+def plan_for(
+    query: str,
+    program: ProgramChoice | None,
+    clarify: bool,
+    default_program: ProgramChoice | None = None,
+) -> Plan:
+    """決定看哪個學制。優先順序：這題手動選的 > 問題裡寫的 > 記住的預設。
 
-    選了學制時把學制名稱加在問題前面再檢索：條文常寫「碩士在職專班修業年限…」而不是
-    「研究生…」，只靠篩選，字面相近的別條會把它擠出前 k 條。模型也因此知道是哪個學制。
+    都沒給學制、clarify=False 時照原樣（answer() 的行為）。
+
+    問題的說法模糊（「研究生」）時把學制名稱加在前面再檢索：條文常寫「碩士在職專班
+    修業年限…」，只靠篩選，字面相近的別條會把它擠出前 k 條。其他問題不加，加了反而
+    讓提到學制名稱的條文蓋過真正相關的。
     """
-    if program == ALL_PROGRAMS:
-        return Plan(query)
-    if program is not None:
-        return Plan(f"{program} {query}", filter=frozenset({program}))
-    if not clarify:
+    if program == ALL_PROGRAMS or (program is None and default_program is None and not clarify):
         return Plan(query)
     found = programs_in_query(query)
+    own = None if default_program == ALL_PROGRAMS else default_program
+    if program is None:
+        if found.programs and not found.ambiguous:
+            return Plan(query, filter=found.programs)
+        if own and (not found.programs or own in found.programs):
+            program = own
+    if program is not None:
+        search_query = f"{program} {query}" if found.ambiguous else query
+        return Plan(search_query, filter=frozenset({program}))
     if not found.programs:
-        return Plan(query, check_hits=True)
-    if found.ambiguous:
-        return Plan(query, ask=found.programs)
+        return Plan(query)
+    if clarify:
+        return Plan(query, ask=found.programs | ({own} if own else set()))
     return Plan(query, filter=found.programs)
 
 
-def needs_clarification(hits: list[Hit]) -> bool:
-    """前 k 條混了兩個以上學制的學則條文，回答很可能套錯學制。"""
-    return len(programs_in_hits(hits)) >= 2
+def applied_programs(
+    query: str,
+    program: ProgramChoice | None = None,
+    default_program: ProgramChoice | None = None,
+) -> list[Program]:
+    """網頁問答這題會篩成哪些學制，給畫面標示用；空的代表不篩（或要先問）。"""
+    plan = plan_for(query, program, True, default_program)
+    return ordered(plan.filter or frozenset())

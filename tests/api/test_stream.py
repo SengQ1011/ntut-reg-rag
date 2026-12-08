@@ -175,7 +175,7 @@ def test_client_leaving_while_generating_logs_client_closed(
 
     monkeypatch.setattr(app_module, "stream_answer", holding)
 
-    def steps(query: str, k: int, program: str | None, clarify: bool):
+    def steps(query: str, k: int, program: str | None, clarify: bool, default: str | None):
         yield retrieval
         client_left.wait(timeout=5)  # 模擬 LLM 還在跑的時候使用者離開
         yield answer
@@ -286,3 +286,17 @@ def test_stream_passes_chosen_program(make_steps: MakeSteps, make_client: MakeCl
 
     assert resp.status_code == 200
     assert steps.programs == [("大學部", True)]
+
+
+def test_stream_passes_default_program_and_reports_what_applied(
+    make_steps: MakeSteps, make_client: MakeClient, read_log
+) -> None:
+    steps = make_steps()
+    resp = make_client(steps).post(
+        "/ask/stream", json={"query": "學分", "default_program": "五專部"}
+    )
+
+    assert steps.defaults == ["五專部"]
+    assert _events(resp.text)[0][1]["programs"] == ["五專部"]
+    (record,) = read_log()
+    assert record["default_program"] == "五專部"

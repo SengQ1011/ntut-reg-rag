@@ -25,7 +25,7 @@ from regrag.api.feedback import FeedbackRequest
 from regrag.api.request_log import RequestLog
 from regrag.api.stream import Outcome, Step, stream_answer
 from regrag.llm.backends import Backend
-from regrag.llm.programs import Clarification, ProgramChoice
+from regrag.llm.programs import Clarification, ProgramChoice, applied_programs
 from regrag.schemas import Answer, RetrievalResult
 
 logger = logging.getLogger(__name__)
@@ -40,7 +40,7 @@ STATIC_DIR = Path(__file__).parent / "static"
 # 每個回應都帶；前端顯示錯誤時一起顯示，回報問題時拿它 grep request log
 REQUEST_ID_HEADER = "X-Request-ID"
 
-# (query, k, program, clarify)：/ask 不反問（回應一定是 Answer），/ask/stream 會
+# (query, k, program, clarify, default_program)：/ask 不反問（回應一定是 Answer），/ask/stream 會
 StepsFn = Callable[[str, int, ProgramChoice | None, bool], Iterator[Step]]
 
 
@@ -72,8 +72,10 @@ class AskRequest(BaseModel):
 
     query: str = Field(min_length=1, max_length=MAX_QUERY_CHARS)
     k: int = Field(default=5, ge=1, le=MAX_K)
-    # 使用者在反問時選的學制；「全部」代表各學制都看。沒給時由後端判斷要不要先問
+    # 使用者為這題選的學制；「全部」代表各學制都看
     program: ProgramChoice | None = None
+    # 使用者記住的學制，問題裡沒寫學制時用它
+    default_program: ProgramChoice | None = None
 
 
 def backend_from_env() -> Backend:
@@ -85,8 +87,21 @@ def backend_from_env() -> Backend:
 
 
 def _default_steps_fn(backend: Backend) -> StepsFn:
-    def run(query: str, k: int, program: ProgramChoice | None, clarify: bool) -> Iterator[Step]:
-        return llm.answer_steps(query, k=k, backend=backend, program=program, clarify=clarify)
+    def run(
+        query: str,
+        k: int,
+        program: ProgramChoice | None,
+        clarify: bool,
+        default_program: ProgramChoice | None,
+    ) -> Iterator[Step]:
+        return llm.answer_steps(
+            query,
+            k=k,
+            backend=backend,
+            program=program,
+            clarify=clarify,
+            default_program=default_program,
+        )
 
     return run
 
@@ -136,6 +151,7 @@ def create_app(
             "query": req.query,
             "k": req.k,
             "program": req.program,
+            "default_program": req.default_program,
             "status": outcome.status,
             "duration_ms": round((time.perf_counter() - started) * 1000, 1),
         }
@@ -161,7 +177,7 @@ def create_app(
         request_id, started = request.state.request_id, time.perf_counter()
         retrieval: RetrievalResult | None = None
         try:
-            for step in run_steps(req.query, req.k, req.program, False):
+            for step in run_steps(req.query, req.k, req.program, False, req.default_program):
                 if isinstance(step, RetrievalResult):
                     retrieval = step
                 elif isinstance(step, Clarification):
@@ -187,7 +203,12 @@ def create_app(
         def on_done(outcome: Outcome) -> None:
             log_outcome("/ask/stream", req, request_id, started, outcome)
 
-        events = stream_answer(run_steps(req.query, req.k, req.program, True), request_id, on_done)
+        events = stream_answer(
+            run_steps(req.query, req.k, req.program, True, req.default_program),
+            request_id,
+            on_done,
+            programs=applied_programs(req.query, req.program, req.default_program),
+        )
         # 同步 iterator 在 thread pool 逐步取值，不會卡住 event loop
         return ClosingStreamingResponse(
             events,

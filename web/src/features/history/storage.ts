@@ -13,7 +13,7 @@ interface SavedTurn {
   requestId: string
   answer: Answer
   program?: ProgramChoice
-  options?: Program[]
+  applied?: Program[]
 }
 
 type Json = Record<string, unknown>
@@ -45,11 +45,11 @@ function isAnswer(value: unknown): value is Answer {
 
 /** 學制是畫面上的文字，形狀對就好；值不在清單裡也只是顯示出來。舊版存的沒有這兩欄。 */
 function isProgramInfo(value: Json): boolean {
-  const { program, options } = value
+  const { program, applied } = value
   return (
     (program === undefined || typeof program === 'string') &&
-    (options === undefined ||
-      (Array.isArray(options) && options.every((item) => typeof item === 'string')))
+    (applied === undefined ||
+      (Array.isArray(applied) && applied.every((item) => typeof item === 'string')))
   )
 }
 
@@ -65,7 +65,7 @@ function isSavedTurn(value: unknown): value is SavedTurn {
   )
 }
 
-function restore({ id, query, k, requestId, answer, program, options }: SavedTurn): Turn {
+function restore({ id, query, k, requestId, answer, program, applied }: SavedTurn): Turn {
   return {
     id,
     query,
@@ -73,17 +73,17 @@ function restore({ id, query, k, requestId, answer, program, options }: SavedTur
     restored: true,
     state: { phase: 'done', query, k, requestId, answer },
     ...(program !== undefined && { program }),
-    ...(options !== undefined && { options }),
+    ...(applied !== undefined && { applied }),
   }
 }
 
 function toSaved(turn: Turn): SavedTurn[] {
   // 重新選到一半：存原回答，這時重新整理才不會弄丟
-  const { state, program } = turn.previous ?? turn
+  const { state, program, applied } = turn.previous ?? turn
   if (state.phase !== 'done') return []
   const { requestId, answer } = state
-  const { id, query, k, options } = turn
-  return [{ id, query, k, requestId, answer, program, options }]
+  const { id, query, k } = turn
+  return [{ id, query, k, requestId, answer, program, applied }]
 }
 
 function removeHistory(): void {

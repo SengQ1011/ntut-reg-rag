@@ -105,6 +105,11 @@ export interface components {
      * @description POST /ask 與 /ask/stream 的 body。只在 API 層用，不是模組間合約，所以不放 schemas.py。
      */
     AskRequest: {
+      /** Default Program */
+      default_program?:
+        | ('大學部' | '進修部二年制' | '進修部四年制' | '研究所' | '碩士在職專班' | '五專部')
+        | '全部'
+        | null
       /**
        * K
        * @default 5
