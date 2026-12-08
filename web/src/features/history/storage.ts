@@ -1,20 +1,25 @@
-/** 對話存在 localStorage，只存完成的回答。讀寫失敗就只留在記憶體，頁面不能壞。 */
+/**
+ * 對話存在 localStorage：完成的回答，以及還在回答中的提問（重新整理後可以重問）。
+ * 讀寫失敗就只留在記憶體，頁面不能壞。
+ */
+import { ApiError } from '@/api/client'
 import type { Answer, Program, ProgramChoice } from '@/api/types'
 
-import type { Turn } from './historyState'
+import { isInFlight, type Turn } from './historyState'
 
 export const HISTORY_KEY = 'regrag.history.v1'
 export const MAX_SAVED_TURNS = 20
 
-interface SavedTurn {
+/** 回答到一半就重新整理的題，還原後顯示這個錯誤 */
+const INTERRUPTED = new ApiError(0, '頁面重新整理，這題還沒回答完。', true, null)
+
+type SavedTurn = {
   id: string
   query: string
   k: number
-  requestId: string
-  answer: Answer
   program?: ProgramChoice
   applied?: Program[]
-}
+} & ({ requestId: string; answer: Answer } | { unfinished: true })
 
 type Json = Record<string, unknown>
 
@@ -59,31 +64,52 @@ function isSavedTurn(value: unknown): value is SavedTurn {
     typeof value.id === 'string' &&
     typeof value.query === 'string' &&
     typeof value.k === 'number' &&
-    typeof value.requestId === 'string' &&
-    isAnswer(value.answer) &&
+    (value.unfinished === true ||
+      (typeof value.requestId === 'string' && isAnswer(value.answer))) &&
     isProgramInfo(value)
   )
 }
 
-function restore({ id, query, k, requestId, answer, program, applied }: SavedTurn): Turn {
+function restore(saved: SavedTurn): Turn {
+  const { id, query, k, program, applied } = saved
+  const state: Turn['state'] =
+    'unfinished' in saved
+      ? { phase: 'error', query, k, retrieval: null, error: INTERRUPTED }
+      : { phase: 'done', query, k, requestId: saved.requestId, answer: saved.answer }
   return {
     id,
     query,
     k,
     restored: true,
-    state: { phase: 'done', query, k, requestId, answer },
+    state,
     ...(program !== undefined && { program }),
     ...(applied !== undefined && { applied }),
   }
 }
 
+const isUnfinished = (turn: Turn) =>
+  isInFlight(turn) || (turn.state.phase === 'error' && turn.state.error === INTERRUPTED)
+
 function toSaved(turn: Turn): SavedTurn[] {
   // 重新選到一半：存原回答，這時重新整理才不會弄丟
   const { state, program, applied } = turn.previous ?? turn
-  if (state.phase !== 'done') return []
-  const { requestId, answer } = state
   const { id, query, k } = turn
-  return [{ id, query, k, requestId, answer, program, applied }]
+  const asked = { id, query, k, program, applied }
+  if (state.phase === 'done') {
+    return [{ ...asked, requestId: state.requestId, answer: state.answer }]
+  }
+  return isUnfinished(turn) ? [{ ...asked, unfinished: true }] : []
+}
+
+/** 要存的內容有沒有變；一樣就不用重寫 */
+export function savedKey(turns: Turn[]): string {
+  return turns
+    .flatMap(toSaved)
+    .map((saved) => {
+      const answer = 'unfinished' in saved ? '' : saved.requestId
+      return `${saved.id}:${answer}:${saved.program ?? ''}:${saved.applied ?? ''}`
+    })
+    .join(' ')
 }
 
 function removeHistory(): void {

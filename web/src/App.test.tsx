@@ -257,6 +257,21 @@ describe('history', () => {
     expect(JSON.parse(fetchMock.mock.calls[0]?.[1].body).request_id).toBe(RID)
   })
 
+  it('keeps a question that was still being answered when the page reloaded', async () => {
+    serve(pending())
+    const user = userEvent.setup()
+    const { unmount } = render(<App />)
+    await user.type(input(), '題一{Enter}')
+    unmount()
+
+    serve(answered('答一'))
+    render(<App />)
+    expect(screen.getByText('題一')).toBeInTheDocument()
+    expect(screen.getByText('頁面重新整理，這題還沒回答完。')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: '重試' }))
+    expect(await screen.findByText('答一')).toBeInTheDocument()
+  })
+
   it('cannot be cleared while an answer is being generated', async () => {
     serve(pending())
     const user = userEvent.setup()
@@ -287,14 +302,13 @@ describe('history', () => {
     expect(window.localStorage.getItem(HISTORY_KEY)).not.toBeNull()
   })
 
-  it('deletes the record only after the undo time', async () => {
+  it('deletes the record at once and offers undo only for a while', async () => {
     render(<App />)
     await askAll(['題一', '答一'])
     vi.useFakeTimers()
     fireEvent.click(clearButton())
-    expect(window.localStorage.getItem(HISTORY_KEY)).not.toBeNull()
-    act(() => vi.advanceTimersByTime(UNDO_MS))
     expect(window.localStorage.getItem(HISTORY_KEY)).toBeNull()
+    act(() => vi.advanceTimersByTime(UNDO_MS))
     expect(screen.queryByRole('button', { name: '復原' })).not.toBeInTheDocument()
   })
 

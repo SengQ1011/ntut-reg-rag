@@ -12,22 +12,15 @@ import {
   historyReducer,
   initialHistory,
   isInFlight,
-  type Turn,
 } from './historyState'
-import { loadHistory, saveHistory } from './storage'
+import { loadHistory, savedKey, saveHistory } from './storage'
 
 export type AskFn = typeof askStream
 
-/** 清除後可以復原的時間；到了才真的刪 localStorage */
+/** 清除後可以復原的時間。localStorage 當下就刪，復原靠記憶體裡那份 */
 export const UNDO_MS = 5000
 
 const UNEXPECTED = '系統發生錯誤，請稍後再試'
-
-const doneKey = (turns: Turn[]) =>
-  turns
-    .filter((turn) => turn.state.phase === 'done')
-    .map((turn) => turn.id)
-    .join(' ')
 
 /** 沒有的學制欄位就不帶 */
 function requestFor(
@@ -49,7 +42,7 @@ export function useHistory(askFn: AskFn = askStream) {
   )
   const { turns, cleared, expandedTurnId } = state
   const controllerRef = useRef<AbortController | null>(null)
-  const savedKeyRef = useRef(doneKey(turns))
+  const savedKeyRef = useRef(savedKey(turns))
   const [defaultProgram, setProgramState] = useState(loadProgram)
 
   const setDefaultProgram = useCallback((program: ProgramChoice) => {
@@ -136,13 +129,13 @@ export function useHistory(askFn: AskFn = askStream) {
     return () => window.clearTimeout(timer)
   }, [cleared])
 
-  // 完成的題有增減、清除生效時才寫；還能復原的期間不動 localStorage
+  // 要存的內容有變才寫；清除與復原也走這裡
   useEffect(() => {
-    const key = doneKey(turns)
-    if (cleared || key === savedKeyRef.current) return
+    const key = savedKey(turns)
+    if (key === savedKeyRef.current) return
     savedKeyRef.current = key
     saveHistory(turns)
-  }, [turns, cleared])
+  }, [turns])
 
   return {
     turns,
