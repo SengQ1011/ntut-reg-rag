@@ -202,22 +202,20 @@ html.theme-fade *:not(.theme-wheel):not(.theme-spoke) {
   transform: translateY(-50%);
   transition:
     opacity 0.2s ease-out,
-    transform 0.24s ease-out,
-    visibility 0s;
+    transform 0.24s ease-out;
 }
 .rail-tip {
   transition: opacity 0.12s;
 }
 @media (max-width: 1040px) {
+  /* 只用透明度藏：加 visibility: hidden 的話 Tab 進不去，:focus-within 永遠不會成立 */
   .question-rail.off:not(:hover):not(:focus-within) {
     pointer-events: none;
-    visibility: hidden;
     opacity: 0;
     transform: translate(24px, -50%);
     transition:
       opacity 0.5s ease-in,
-      transform 0.5s ease-in,
-      visibility 0s linear 0.5s;
+      transform 0.5s ease-in;
   }
 }
 

@@ -1,7 +1,7 @@
 /**
  * 一次提問的狀態機：idle → retrieving → generating → done，任何一步都可能 → error。
  * 各學制規定不同時 generating → clarify：先問學制，選了之後由上一層用新的 start 重送。
- * 純函式、不改舊狀態；React 那層（useAsk）只負責送請求與 dispatch。
+ * 純函式、不改舊狀態；React 那層（useHistory）只負責送請求與 dispatch。
  */
 import type { ApiError } from '@/api/client'
 import type { Answer, Program, RetrievalResult, StreamEvent } from '@/api/types'
