@@ -22,6 +22,8 @@ interface ThreadTurnProps {
   onChoose?: (program: ProgramChoice) => void
   /** 選過學制、可以重新選時才給 */
   onRechoose?: () => void
+  /** 重新選到一半、可以取消時才給 */
+  onCancelRechoose?: () => void
   onToast: (text: string) => void
   onShowRegulations?: (opener: HTMLElement) => void
   debug?: boolean
@@ -35,17 +37,12 @@ function AbortedCard() {
   )
 }
 
-/** 一題的回答區：依狀態換卡片，完成後下面接動作列。 */
-function TurnBody({
-  turn,
-  expandFirst,
-  onRetry,
-  onChoose,
-  onToast,
-  onShowRegulations,
-  debug,
-}: Omit<ThreadTurnProps, 'index' | 'onRechoose'>) {
-  const { state } = turn
+type TurnBodyProps = Omit<ThreadTurnProps, 'index' | 'onRechoose'>
+type DoneState = Extract<Turn['state'], { phase: 'done' }>
+
+/** 還沒有回答時的卡片；完成的題沒有。 */
+function StatusCard({ turn, onRetry, onChoose, onCancelRechoose, debug }: TurnBodyProps) {
+  const { state, previous } = turn
   switch (state.phase) {
     case 'retrieving':
       return <LoadingCard startedAt={state.startedAt} retrieval={null} debug={debug} />
@@ -55,12 +52,20 @@ function TurnBody({
       return <AbortedCard />
     case 'clarify':
       return (
-        <ClarifyCard
-          options={state.options}
-          onChoose={onChoose}
-          retrieval={state.retrieval}
-          debug={debug}
-        />
+        <>
+          <ClarifyCard
+            options={state.options}
+            onChoose={onChoose}
+            onCancel={onCancelRechoose}
+            retrieval={state.retrieval}
+            debug={debug}
+          />
+          {previous && (
+            <p className="-mb-2 text-sm text-(--fg-muted)">
+              原本的回答（學制：{programLabel(previous.program)}）
+            </p>
+          )}
+        </>
       )
     case 'error':
       return (
@@ -71,37 +76,56 @@ function TurnBody({
           debug={debug}
         />
       )
-    case 'done': {
-      const { answer, requestId } = state
-      return (
-        <>
-          {answer.refused ? (
-            <RefusedCard
-              answer={answer}
-              requestId={requestId}
-              onShowRegulations={onShowRegulations}
-              debug={debug}
-            />
-          ) : (
-            <AnswerCard
-              answer={answer}
-              requestId={requestId}
-              expandFirst={expandFirst}
-              debug={debug}
-            />
-          )}
-          {/* key：換了一次回答就重置回饋狀態 */}
-          <Feedback
-            key={requestId}
-            requestId={requestId}
-            refused={answer.refused}
-            answerText={answer.answer}
-            onToast={onToast}
-          />
-        </>
-      )
-    }
+    case 'done':
+      return null
   }
+}
+
+/** 完成的回答，下面接動作列。 */
+function DoneCards({
+  done,
+  expandFirst,
+  onToast,
+  onShowRegulations,
+  debug,
+}: TurnBodyProps & { done: DoneState }) {
+  const { answer, requestId } = done
+  return (
+    <>
+      {answer.refused ? (
+        <RefusedCard
+          answer={answer}
+          requestId={requestId}
+          onShowRegulations={onShowRegulations}
+          debug={debug}
+        />
+      ) : (
+        <AnswerCard answer={answer} requestId={requestId} expandFirst={expandFirst} debug={debug} />
+      )}
+      {/* key：換了一次回答就重置回饋狀態 */}
+      <Feedback
+        key={requestId}
+        requestId={requestId}
+        refused={answer.refused}
+        answerText={answer.answer}
+        onToast={onToast}
+      />
+    </>
+  )
+}
+
+/** 一題的回答區。重新選學制時，原回答留在按鈕下面。 */
+function TurnBody(props: TurnBodyProps) {
+  const { state, previous } = props.turn
+  const kept = state.phase === 'clarify' ? previous?.state : undefined
+  const done = state.phase === 'done' ? state : kept
+  // 兩個位置固定，原回答才不會在重新選、取消時重新建立
+  return (
+    <>
+      <StatusCard {...props} />
+      {done && <DoneCards {...props} done={done} />}
+    </>
+  )
 }
 
 /** 選過的學制，放在提問下面；最後一題可以重新選。 */

@@ -19,6 +19,17 @@ describe('ClarifyCard', () => {
     expect(onChoose).toHaveBeenCalledWith('全部')
   })
 
+  it('offers 取消 only when there is an old answer to go back to', async () => {
+    const onCancel = vi.fn()
+    const props = { options: ['大學部' as const], onChoose: () => {}, retrieval: null }
+    const { rerender } = render(<ClarifyCard {...props} />)
+    expect(screen.queryByRole('button', { name: '取消' })).not.toBeInTheDocument()
+
+    rerender(<ClarifyCard {...props} onCancel={onCancel} />)
+    await userEvent.click(screen.getByRole('button', { name: '取消' }))
+    expect(onCancel).toHaveBeenCalled()
+  })
+
   it('shows no buttons once a new question was sent', () => {
     render(<ClarifyCard options={['大學部']} retrieval={null} />)
     expect(screen.queryByRole('button')).not.toBeInTheDocument()
@@ -45,6 +56,30 @@ describe('ThreadTurn program line', () => {
     expect(screen.getByText(/學制：各學制都看/)).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: '重新選' }))
     expect(onRechoose).toHaveBeenCalled()
+  })
+
+  it('keeps the old answer under the buttons while rechoosing', () => {
+    const { rerender } = render(<ThreadTurn turn={done} {...props} />)
+    const answer = screen.getByText(fakeAnswer.answer)
+    const rechoosing: Turn = {
+      ...done,
+      program: undefined,
+      previous: { state: done.state as Extract<Turn['state'], { phase: 'done' }>, program: '全部' },
+      state: {
+        phase: 'clarify',
+        query: '學分',
+        k: 5,
+        retrieval: null,
+        options: ['大學部'],
+      },
+    }
+
+    rerender(<ThreadTurn turn={rechoosing} onChoose={() => {}} {...props} />)
+
+    expect(screen.getByRole('group', { name: '選擇學制' })).toBeInTheDocument()
+    expect(screen.getByText('原本的回答（學制：各學制都看）')).toBeInTheDocument()
+    // 同一個節點：沒有重新建立，回饋和展開狀態才留得住
+    expect(screen.getByText(fakeAnswer.answer)).toBe(answer)
   })
 
   it('has no program line for turns that were never asked', () => {

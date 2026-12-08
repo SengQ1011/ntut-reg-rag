@@ -25,6 +25,8 @@ export interface Turn {
   program?: ProgramChoice
   /** 上次反問的選項，「重新選」時再列一次 */
   options?: Program[]
+  /** 按「重新選」時留下的原回答，新回答完成才丟掉；取消或中途問了別題就換回它 */
+  previous?: { state: Extract<AskState, { phase: 'done' }>; program: ProgramChoice }
 }
 
 export interface HistoryState {
@@ -40,6 +42,7 @@ export type HistoryAction =
   | { type: 'retry'; id: string; now: number }
   | { type: 'choose'; id: string; program: ProgramChoice; now: number }
   | { type: 'rechoose'; id: string }
+  | { type: 'cancelRechoose'; id: string }
   | { type: 'event'; id: string; event: StreamEvent }
   | { type: 'fail'; id: string; error: ApiError }
   | { type: 'clear' }
@@ -87,11 +90,21 @@ function abort(turn: Turn): Turn {
   return { ...turn, state: { phase: 'aborted', query: turn.query, k: turn.k } }
 }
 
+function restorePrevious(turn: Turn): Turn {
+  const { previous, ...rest } = turn
+  return { ...rest, ...previous }
+}
+
+/** 送出新問題時收掉舊題：重新選到一半的換回原回答，其他進行中的標成已中止。 */
+function settle(turn: Turn): Turn {
+  return turn.previous ? restorePrevious(turn) : abort(turn)
+}
+
 function ask(state: HistoryState, action: Extract<HistoryAction, { type: 'ask' }>): HistoryState {
   const { id, query, k, now } = action
   const turn: Turn = { id, query, k, state: startState(query, k, now), restored: false }
   // 還能復原時送出新問題，視同清除生效
-  return { ...state, turns: [...state.turns.map(abort), turn], cleared: null }
+  return { ...state, turns: [...state.turns.map(settle), turn], cleared: null }
 }
 
 function choose(
@@ -114,8 +127,9 @@ function rechoose(state: HistoryState, id: string): HistoryState {
   if (!canRechoose(state.turns, id)) return state
   return {
     ...state,
-    turns: replaceTurn(state.turns, id, ({ program: _program, ...turn }) => ({
+    turns: replaceTurn(state.turns, id, ({ program, ...turn }) => ({
       ...turn,
+      ...(turn.state.phase === 'done' && program && { previous: { state: turn.state, program } }),
       state: {
         phase: 'clarify',
         query: turn.query,
@@ -127,8 +141,20 @@ function rechoose(state: HistoryState, id: string): HistoryState {
   }
 }
 
+function cancelRechoose(state: HistoryState, id: string): HistoryState {
+  if (!canChoose(state.turns, id) || !state.turns.at(-1)?.previous) return state
+  return { ...state, turns: replaceTurn(state.turns, id, restorePrevious) }
+}
+
 function replaceTurn(turns: Turn[], id: string, next: (turn: Turn) => Turn): Turn[] {
   return turns.map((turn) => (turn.id === id ? next(turn) : turn))
+}
+
+/** 換上新狀態；新回答完成後，重新選之前的回答就不用留了。 */
+function advance(turn: Turn, state: TurnState): Turn {
+  if (state.phase !== 'done') return { ...turn, state }
+  const { previous: _previous, ...rest } = turn
+  return { ...rest, state }
 }
 
 function progress(
@@ -142,7 +168,7 @@ function progress(
     state.expandedTurnId === null && next.phase === 'done' && !next.answer.refused
   return {
     ...state,
-    turns: replaceTurn(state.turns, turn.id, (item) => ({ ...item, state: next })),
+    turns: replaceTurn(state.turns, turn.id, (item) => advance(item, next)),
     expandedTurnId: isFirstAnswer ? turn.id : state.expandedTurnId,
   }
 }
@@ -164,6 +190,8 @@ export function historyReducer(state: HistoryState, action: HistoryAction): Hist
       return choose(state, action)
     case 'rechoose':
       return rechoose(state, action.id)
+    case 'cancelRechoose':
+      return cancelRechoose(state, action.id)
     case 'event':
     case 'fail':
       return progress(state, action)

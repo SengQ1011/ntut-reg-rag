@@ -1,4 +1,4 @@
-/** 對話存在 localStorage，只存完成的題。讀寫失敗就只留在記憶體，頁面不能壞。 */
+/** 對話存在 localStorage，只存完成的回答。讀寫失敗就只留在記憶體，頁面不能壞。 */
 import type { Answer, Program, ProgramChoice } from '@/api/types'
 
 import type { Turn } from './historyState'
@@ -78,9 +78,11 @@ function restore({ id, query, k, requestId, answer, program, options }: SavedTur
 }
 
 function toSaved(turn: Turn): SavedTurn[] {
-  if (turn.state.phase !== 'done') return []
-  const { requestId, answer } = turn.state
-  const { id, query, k, program, options } = turn
+  // 重新選到一半：存原回答，這時重新整理才不會弄丟
+  const { state, program } = turn.previous ?? turn
+  if (state.phase !== 'done') return []
+  const { requestId, answer } = state
+  const { id, query, k, options } = turn
   return [{ id, query, k, requestId, answer, program, options }]
 }
 

@@ -26,8 +26,9 @@ const PLACEHOLDER_NEXT = '新問題請寫完整，我不會記得上一題'
 
 /** debug：顯示 k 值、檢索分數、模型與 request ID 等開發用資訊（見 lib/debug.ts） */
 export default function App({ debug = false }: { debug?: boolean }) {
-  const { turns, expandedTurnId, busy, canUndo, ask, retry, choose, rechoose, clear, undo } =
-    useHistory()
+  const history = useHistory()
+  const { turns, expandedTurnId, busy, canUndo, ask, retry, clear, undo } = history
+  const { choose, rechoose, cancelRechoose } = history
   const toast = useToast()
   const [docsOpener, setDocsOpener] = useState<HTMLElement | null>(null)
   const scrollerRef = useRef<HTMLDivElement>(null)
@@ -93,6 +94,11 @@ export default function App({ debug = false }: { debug?: boolean }) {
                   canChoose(turns, turn.id) ? (program) => choose(turn.id, program) : undefined
                 }
                 onRechoose={canRechoose(turns, turn.id) ? () => rechoose(turn.id) : undefined}
+                onCancelRechoose={
+                  turn.previous && canChoose(turns, turn.id)
+                    ? () => cancelRechoose(turn.id)
+                    : undefined
+                }
                 onToast={toast.show}
                 onShowRegulations={setDocsOpener}
                 debug={debug}

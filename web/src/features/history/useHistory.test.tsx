@@ -197,5 +197,12 @@ describe('useHistory clarify', () => {
 
     expect(phases(result)).toEqual(['clarify'])
     expect(calls).toHaveLength(1)
+    // 還沒選新學制就重新整理：舊回答要還在
+    const reloaded = renderWith(fn)
+    expect(phases(reloaded.result)).toEqual(['done'])
+    expect(reloaded.result.current.turns[0]?.program).toBe('全部')
+
+    act(() => result.current.cancelRechoose(id))
+    expect(phases(result)).toEqual(['done'])
   })
 })

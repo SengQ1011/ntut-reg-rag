@@ -180,6 +180,51 @@ describe('historyReducer clarify', () => {
     expect(turn.program).toBeUndefined()
   })
 
+  const answeredWithProgram = [ask('a'), retrieved('a'), clarified('a'), choose('a'), answered('a')]
+  const rechoose: HistoryAction = { type: 'rechoose', id: 'a' }
+
+  it.each([
+    ['nothing was picked', []],
+    ['the new answer is still generating', [choose('a'), retrieved('a')]],
+    ['the new answer failed', [choose('a'), failed('a', true)]],
+  ])('a new question brings the old answer back when %s', (_label, actions) => {
+    const state = run(...answeredWithProgram, rechoose, ...actions, ask('b'))
+    const turn = state.turns[0]!
+    expect(turn.state).toMatchObject({ phase: 'done', answer: fakeAnswer })
+    expect(turn.program).toBe('大學部')
+    expect(turn.previous).toBeUndefined()
+  })
+
+  it('drops the old answer once the new one is done, also after a retry', () => {
+    const state = run(
+      ...answeredWithProgram,
+      rechoose,
+      choose('a'),
+      failed('a', true),
+      { type: 'retry', id: 'a', now: 3000 },
+      answered('a'),
+    )
+    expect(state.turns[0]?.previous).toBeUndefined()
+  })
+
+  it('keeps the old answer when rechoosing again after a failure', () => {
+    const state = run(...answeredWithProgram, rechoose, choose('a'), failed('a', false), rechoose)
+    expect(state.turns[0]?.previous?.program).toBe('大學部')
+  })
+
+  it('cancel puts the old answer back', () => {
+    const state = run(...answeredWithProgram, rechoose, { type: 'cancelRechoose', id: 'a' })
+    const turn = state.turns[0]!
+    expect(turn.state).toMatchObject({ phase: 'done', answer: fakeAnswer })
+    expect(turn.program).toBe('大學部')
+    expect(turn.previous).toBeUndefined()
+  })
+
+  it('has nothing to cancel on the first question about the program', () => {
+    const state = run(ask('a'), retrieved('a'), clarified('a'))
+    expect(historyReducer(state, { type: 'cancelRechoose', id: 'a' })).toBe(state)
+  })
+
   it('cannot rechoose while generating or when no program was chosen', () => {
     const generating = run(ask('a'), retrieved('a'), clarified('a'), choose('a'), retrieved('a'))
     expect(canRechoose(generating.turns, 'a')).toBe(false)

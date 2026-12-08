@@ -10,6 +10,8 @@ interface ClarifyCardProps {
   /** 不是最後一題時不給：已經送出別的問題，這題不能再選 */
   onChoose?: (program: ProgramChoice) => void
   retrieval: RetrievalResult | null
+  /** 重新選學制時才給：收起按鈕，回到原回答 */
+  onCancel?: () => void
   debug?: boolean
 }
 
@@ -17,7 +19,13 @@ const CHOICE_CLASS =
   'focusable flex min-h-11 items-center rounded-[10px] border border-(--border-control) bg-(--bg-surface) px-4 text-[15px] font-semibold text-(--fg-accent) hover:border-(--border-accent) hover:bg-(--bg-accent-soft)'
 
 /** 各學制規定不同：先問使用者是哪個學制，選了之後同一題就地換成回答。 */
-export function ClarifyCard({ options, onChoose, retrieval, debug = false }: ClarifyCardProps) {
+export function ClarifyCard({
+  options,
+  onChoose,
+  onCancel,
+  retrieval,
+  debug = false,
+}: ClarifyCardProps) {
   const choices: ProgramChoice[] = [...options, ALL_PROGRAMS]
   return (
     <article className="answer-card">
@@ -35,17 +43,28 @@ export function ClarifyCard({ options, onChoose, retrieval, debug = false }: Cla
             </p>
           </div>
           {onChoose && (
-            <div role="group" aria-label="選擇學制" className="flex flex-wrap gap-2">
-              {choices.map((program) => (
+            <div className="flex flex-wrap items-center gap-2">
+              <div role="group" aria-label="選擇學制" className="contents">
+                {choices.map((program) => (
+                  <button
+                    key={program}
+                    type="button"
+                    onClick={() => onChoose(program)}
+                    className={CHOICE_CLASS}
+                  >
+                    {programLabel(program)}
+                  </button>
+                ))}
+              </div>
+              {onCancel && (
                 <button
-                  key={program}
                   type="button"
-                  onClick={() => onChoose(program)}
-                  className={CHOICE_CLASS}
+                  onClick={onCancel}
+                  className="focusable min-h-11 px-2 text-[15px] text-(--fg-muted) underline hover:text-(--fg-accent)"
                 >
-                  {programLabel(program)}
+                  取消
                 </button>
-              ))}
+              )}
             </div>
           )}
         </div>

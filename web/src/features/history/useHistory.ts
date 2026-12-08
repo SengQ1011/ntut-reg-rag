@@ -98,6 +98,8 @@ export function useHistory(askFn: AskFn = askStream) {
     [turns],
   )
 
+  const cancelRechoose = useCallback((id: string) => dispatch({ type: 'cancelRechoose', id }), [])
+
   const clear = useCallback(() => dispatch({ type: 'clear' }), [])
   const undo = useCallback(() => dispatch({ type: 'undo' }), [])
 
@@ -126,6 +128,7 @@ export function useHistory(askFn: AskFn = askStream) {
     retry,
     choose,
     rechoose,
+    cancelRechoose,
     clear,
     undo,
   }
