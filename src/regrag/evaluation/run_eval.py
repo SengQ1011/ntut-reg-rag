@@ -13,13 +13,13 @@
 """
 
 import argparse
-import json
 import math
 from collections import defaultdict
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import TypeVar
 
+from regrag.evaluation.queries import load_queries
 from regrag.ingest import load_chunks
 from regrag.schemas import DevQuery
 
@@ -63,12 +63,6 @@ def load_run(path: str | Path) -> Run:
         ranked[qid][rank] = chunk_id
         first_line[(qid, chunk_id)] = no
     return {qid: [by_rank[r] for r in sorted(by_rank)] for qid, by_rank in ranked.items()}
-
-
-def load_queries(path: str | Path) -> list[DevQuery]:
-    """讀 dev.jsonl，每行驗證成 DevQuery。"""
-    with open(path, encoding="utf-8-sig") as f:
-        return [DevQuery.model_validate(json.loads(line)) for line in f if line.strip()]
 
 
 def check_inputs(
