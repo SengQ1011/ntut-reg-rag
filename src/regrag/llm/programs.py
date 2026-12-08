@@ -30,6 +30,8 @@ _PART_NAMES: dict[str, Program] = {
 
 # 問題裡的說法 → 可能的學制。長的先比對，比對到的字不再給短的用
 _KEYWORDS: dict[str, frozenset[Program]] = {
+    "進修部研究所碩士在職專班": frozenset({"碩士在職專班"}),
+    "進修部碩士在職專班": frozenset({"碩士在職專班"}),
     "進修部二年制": frozenset({"進修部二年制"}),
     "進修部四年制": frozenset({"進修部四年制"}),
     "碩士在職專班": frozenset({"碩士在職專班"}),
@@ -49,6 +51,8 @@ _KEYWORDS: dict[str, frozenset[Program]] = {
     "四技": frozenset({"大學部", "進修部四年制"}),
 }
 _KEYWORD_RE = re.compile("|".join(sorted(_KEYWORDS, key=len, reverse=True)))
+# 兩個說法中間只隔這些字，講的是同一個學制（「博士班研究生」「日間部四技」）
+_SAME_PHRASE = re.compile(r"[班生部的\s]*")
 
 
 @dataclass(frozen=True)
@@ -65,8 +69,23 @@ def program_of(chunk: Chunk) -> Program | None:
     return _PART_NAMES.get(match.group(1)) if match else None
 
 
+def _phrase_programs(query: str) -> list[frozenset[Program]]:
+    """每段說法可能的學制。連著寫的取交集；沒有交集或中間有「和」之類的字就分開算。"""
+    phrases: list[frozenset[Program]] = []
+    end = 0
+    for match in _KEYWORD_RE.finditer(query):
+        group = _KEYWORDS[match.group()]
+        joined = phrases and _SAME_PHRASE.fullmatch(query, end, match.start())
+        if joined and phrases[-1] & group:
+            phrases[-1] &= group
+        else:
+            phrases.append(group)
+        end = match.end()
+    return phrases
+
+
 def programs_in_query(query: str) -> QueryPrograms:
-    matched = [_KEYWORDS[m.group()] for m in _KEYWORD_RE.finditer(query)]
+    matched = _phrase_programs(query)
     programs = frozenset().union(*matched)
     return QueryPrograms(programs, any(len(group) > 1 for group in matched))
 
