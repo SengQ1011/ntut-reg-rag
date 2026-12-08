@@ -2,6 +2,7 @@
 
 import pytest
 
+from regrag.llm import programs as programs_module
 from regrag.llm.programs import (
     ALL_PROGRAMS,
     PROGRAMS,
@@ -92,6 +93,22 @@ def test_keep_programs_drops_other_programs_and_reranks(
     assert [h.rank for h in result.hits] == [1, 2, 3]
     assert result.query == pool.query
     assert [h.rank for h in pool.hits] == [1, 2, 3, 4, 5]  # 原本的結果不動
+
+
+def test_keep_programs_also_filters_documents_for_other_programs(
+    fake_chunks: list[Chunk], make_retrieval, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setitem(programs_module.DOC_PROGRAMS, "fake-grad", frozenset({"研究所"}))
+    grad_rule = fake_chunks[1].model_copy(update={"chunk_id": "fake-grad#a", "doc_id": "fake-grad"})
+    pool = make_retrieval("q", [grad_rule, fake_chunks[1]])
+
+    undergrad = keep_programs(pool, frozenset({"大學部"}), k=5)
+    grad = keep_programs(pool, frozenset({"研究所"}), k=5)
+
+    assert [h.chunk_id for h in undergrad.hits] == [fake_chunks[1].chunk_id]
+    assert [h.chunk_id for h in grad.hits] == ["fake-grad#a", fake_chunks[1].chunk_id]
+    # 反問規則只看學則的篇，辦法不算
+    assert program_of(grad_rule) is None
 
 
 def test_needs_clarification_when_two_programs_in_hits(

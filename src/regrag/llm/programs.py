@@ -1,7 +1,7 @@
 """學制：學則依學制分篇，沒指定學制的題目容易拿到別的學制的條文。
 
-只有學則分得出學制（chapter 是「第二篇 大學部 第一章 …」這種）。總則、學籍管理、附則
-和其他辦法對各學制都適用，篩選時一律保留。
+學則看篇名（chapter 是「第二篇 大學部 第一章 …」這種），其他辦法看 DOC_PROGRAMS。
+總則、學籍管理、附則和沒列出的辦法對各學制都適用，篩選時一律保留。
 """
 
 import re
@@ -26,6 +26,30 @@ _PART_NAMES: dict[str, Program] = {
     "研究所": "研究所",
     "進修部研究所碩士在職專班": "碩士在職專班",
     "五專部": "五專部",
+}
+
+_GRADUATE: frozenset[Program] = frozenset({"研究所", "碩士在職專班"})
+_FOUR_YEAR: frozenset[Program] = frozenset({"大學部", "進修部四年制"})
+_DAY_GRADUATE: frozenset[Program] = frozenset({"研究所"})
+
+# 只給部分學制的辦法（doc_id → 學制），依各辦法的適用對象；不確定的寧可多留。
+# 「碩士學位課程先修」「學士班逕修讀博士」刻意不列：是大學部學生申請的，但問法會帶
+# 「碩士」「博士」而篩成研究所。
+DOC_PROGRAMS: dict[str, frozenset[Program]] = {
+    "ntut-junior-college-course-selection": frozenset({"五專部"}),
+    "ntut-undergraduate-internship-course": frozenset({"大學部"}),
+    "ntut-delayed-major-declaration": _FOUR_YEAR,
+    "ntut-military-service-flexible-study": _FOUR_YEAR,
+    "ntut-graduate-internship-research-course": _DAY_GRADUATE,
+    "ntut-graduate-english-graduation-threshold": _DAY_GRADUATE,
+    "ntut-doctoral-degree-examination": _DAY_GRADUATE,
+    "ntut-doctoral-candidacy-qualification": _DAY_GRADUATE,
+    "ntut-master-to-phd-direct-admission": _GRADUATE,
+    "ntut-masters-degree-examination": _GRADUATE,
+    "ntut-thesis-advisor-student-guidelines": _GRADUATE,
+    "ntut-thesis-academic-ethics-violation": _GRADUATE,
+    "ntut-graduate-research-ethics-education": _GRADUATE,
+    "ntut-graduate-research-achievement-award": _GRADUATE,
 }
 
 # 問題裡的說法 → 可能的學制。長的先比對，比對到的字不再給短的用
@@ -99,9 +123,16 @@ def ordered(programs: frozenset[Program]) -> list[Program]:
     return [p for p in PROGRAMS if p in programs]
 
 
+def _applies_to(chunk: Chunk, programs: frozenset[Program]) -> bool:
+    """這條對選的學制適不適用；沒標學制的條文都適用。"""
+    program = program_of(chunk)
+    limited = frozenset({program}) if program else DOC_PROGRAMS.get(chunk.doc_id)
+    return limited is None or bool(limited & programs)
+
+
 def keep_programs(result: RetrievalResult, programs: frozenset[Program], k: int) -> RetrievalResult:
-    """去掉其他學制的學則條文，取前 k 條並重新編 rank。不分學制的條文都保留。"""
-    kept = [hit for hit in result.hits if program_of(hit.chunk) in programs | {None}][:k]
+    """去掉只給其他學制的條文，取前 k 條並重新編 rank。不分學制的條文都保留。"""
+    kept = [hit for hit in result.hits if _applies_to(hit.chunk, programs)][:k]
     hits = [hit.model_copy(update={"rank": rank}) for rank, hit in enumerate(kept, start=1)]
     return result.model_copy(update={"hits": hits})
 
