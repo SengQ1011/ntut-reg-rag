@@ -13,6 +13,8 @@ jobs:
       - run: uv run ruff check .
       - run: uv run ruff format --check .
       - run: uv run pytest
+      # 法規有相關變動卻沒重新確認 ③ 的手寫清單，這一步會失敗
+      - run: uv run python scripts/check_lists.py
       # 檢索回歸檢查：dev set 的 Recall@5 比 eval/baseline.json 掉超過 0.02 就失敗。
       # baseline.json 進 repo 之後才會跑（dev set 與 qrels 凍結前沒有基準）。
       - name: retrieval regression
