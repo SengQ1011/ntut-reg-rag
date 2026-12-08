@@ -1,4 +1,4 @@
-"""組 prompt。條文依檢索 rank 標成 [1]、[2]…，LLM 引用時只回編號。"""
+"""組 prompt。條文依傳入順序標成 [1]、[2]…，LLM 引用時只回編號。"""
 
 from collections.abc import Sequence
 
