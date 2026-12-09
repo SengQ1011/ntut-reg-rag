@@ -1,7 +1,8 @@
 """學制：學則依學制分篇，沒指定學制的題目容易拿到別的學制的條文。
 
 學則看篇名（chapter 是「第二篇 大學部 第一章 …」這種），其他辦法看 DOC_PROGRAMS。
-總則、學籍管理、附則和標成全校通用的辦法，篩選時一律保留。
+總則、學籍管理、附則和標成全校通用的辦法，篩選時一律保留；
+被別篇「比照」的條文也留給該學制（_BORROWED）。
 """
 
 import re
@@ -119,6 +120,19 @@ DOC_PROGRAMS: dict[str, frozenset[Program]] = {
     "ntut-certificate-fees": _ALL,
 }
 
+# 學則某篇寫「比照」別篇辦理的條文（chunk_id → 另外適用的學制），不放行就只剩「比照」那句。
+# 第 70、84 條：研究生請假、休學、復學、違犯校規比照有關條文。退學研究生有自己的條文，不列。
+_BORROWED: dict[str, frozenset[Program]] = {
+    f"ntut-academic-regulations#art{number}": _GRADUATE
+    for number in ("28", "32", "35", "37", "40", "41", "42")
+}
+
+# 寫著「比照」的條文 → 它適用的學制；模型要看到它，才知道為什麼別篇的條文適用
+_REFERRERS: dict[str, Program] = {
+    "ntut-academic-regulations#art70": "研究所",
+    "ntut-academic-regulations#art84": "碩士在職專班",
+}
+
 # 問題裡的說法 → 可能的學制。長的先比對，比對到的字不再給短的用
 _KEYWORDS: dict[str, frozenset[Program]] = {
     "進修部研究所碩士在職專班": frozenset({"碩士在職專班"}),
@@ -190,13 +204,44 @@ def _applies_to(chunk: Chunk, programs: frozenset[Program]) -> bool:
     """這條對選的學制適不適用；沒標學制的條文都適用。"""
     program = program_of(chunk)
     limited = frozenset({program}) if program else DOC_PROGRAMS.get(chunk.doc_id)
-    return limited is None or bool(limited & programs)
+    if limited is None:
+        return True
+    return bool((limited | _BORROWED.get(chunk.chunk_id, frozenset())) & programs)
 
 
 def keep_programs(result: RetrievalResult, programs: frozenset[Program], k: int) -> RetrievalResult:
     """去掉只給其他學制的條文，取前 k 條並重新編 rank。不分學制的條文都保留。"""
     kept = [hit for hit in result.hits if _applies_to(hit.chunk, programs)][:k]
     hits = [hit.model_copy(update={"rank": rank}) for rank, hit in enumerate(kept, start=1)]
+    return result.model_copy(update={"hits": hits})
+
+
+def borrows(programs: frozenset[Program]) -> bool:
+    """這些學制有沒有條文要比照別篇。"""
+    return bool(programs & frozenset(_REFERRERS.values()))
+
+
+def add_borrowed(
+    pool: RetrievalResult, plain: RetrievalResult, programs: frozenset[Program], k: int
+) -> RetrievalResult:
+    """照學制篩完取前 k 條，再補上被比照的條文。
+
+    pool 是實際檢索的結果，plain 是用原問題檢索的結果（沒加學制名稱時兩者相同）。
+    被比照的條文原文沒有學制名稱，加了名稱常排不進前 k，所以看 plain。
+    plain 的前 k 條有被比照的條文時，「比照」那條和它們排到最前面，擠掉最後幾條。
+    順序不能反過來：排在後面時，模型常照著內容回答，citations 卻填成別條。
+    """
+    result = keep_programs(pool, programs, k)
+    top = keep_programs(plain, programs, k).hits
+    borrowed = [h for h in top if _BORROWED.get(h.chunk_id, frozenset()) & programs]
+    if not borrowed:
+        return result
+    found = {h.chunk_id: h for h in [*plain.hits, *pool.hits]}
+    referrers = [h for key, h in found.items() if _REFERRERS.get(key) in programs]
+    needed = [*referrers, *borrowed][:k]
+    needed_ids = {h.chunk_id for h in needed}
+    others = [h for h in result.hits if h.chunk_id not in needed_ids][: k - len(needed)]
+    hits = [h.model_copy(update={"rank": r}) for r, h in enumerate([*needed, *others], start=1)]
     return result.model_copy(update={"hits": hits})
 
 

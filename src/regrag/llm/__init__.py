@@ -10,6 +10,8 @@ from regrag.llm.generate import generate
 from regrag.llm.programs import (
     Clarification,
     ProgramChoice,
+    add_borrowed,
+    borrows,
     keep_programs,
     ordered,
     plan_for,
@@ -42,6 +44,7 @@ def answer_steps(
     clarify：問題的說法模糊（例如「研究生」）又對不上 default_program 時，交出
     Clarification（不呼叫 LLM）。預設 False，answer() 的行為和以前一樣。
     篩學制時只留該學制和不分學制的條文，優先順序見 programs.plan_for。
+    研究所、碩專另外補上學則寫「比照」大學部的條文。
     """
     started_at = time.perf_counter()
     if k < 1:
@@ -52,7 +55,12 @@ def answer_steps(
         result = retrieval.search(plan.search_query, k=k)
     else:
         pool = retrieval.search(plan.search_query, k=max(k, PROGRAM_POOL_K))
-        result = keep_programs(pool, plan.filter, k)
+        if borrows(plan.filter):
+            same = plan.search_query == query
+            plain = pool if same else retrieval.search(query, k=max(k, PROGRAM_POOL_K))
+            result = add_borrowed(pool, plain, plan.filter, k)
+        else:
+            result = keep_programs(pool, plan.filter, k)
     yield result
     if plan.ask is not None:
         yield Clarification(tuple(ordered(plan.ask)))

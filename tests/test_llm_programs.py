@@ -17,7 +17,7 @@ from regrag.llm.programs import (
     program_of,
     programs_in_query,
 )
-from regrag.schemas import Chunk
+from regrag.schemas import Chunk, Hit, RetrievalResult
 
 CHUNKS_PATH = Path(__file__).parent.parent / "data" / "chunks.jsonl"
 
@@ -229,3 +229,23 @@ def test_applied_programs_follows_clarify() -> None:
         "碩士在職專班",
     ]
     assert applied_programs("五專部學分？", clarify=False) == []
+
+
+@pytest.mark.parametrize("program", ["研究所", "碩士在職專班"])
+def test_graduate_students_keep_articles_their_part_refers_to(program: str) -> None:
+    """學則第 70、84 條：研究生請假、休學、復學、違犯校規比照大學部的條文。"""
+    chunks = {c.chunk_id: c for c in load_chunks(CHUNKS_PATH)}
+    prefix = "ntut-academic-regulations#art"
+    borrowed = [chunks[f"{prefix}{n}"] for n in ("28", "32", "35", "37", "40", "41", "42")]
+    # 退學研究生有自己的第 71、85 條，大學部第 43 條不能套用
+    dropped = chunks[f"{prefix}43"]
+    hits = [
+        Hit(chunk_id=c.chunk_id, chunk=c, score=1.0, rank=i)
+        for i, c in enumerate([*borrowed, dropped], start=1)
+    ]
+    result = RetrievalResult(query="q", retriever="bm25", hits=hits, latency_ms=0)
+
+    kept = keep_programs(result, frozenset({program}), k=10)
+
+    assert [hit.chunk for hit in kept.hits] == borrowed
+    assert keep_programs(result, frozenset({"五專部"}), k=10).hits == []
