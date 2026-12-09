@@ -11,11 +11,14 @@ from pathlib import Path
 from regrag.schemas import Chunk
 
 PROMPT_VERSION = "v1"
+MIN_QUERIES = 3
+MAX_QUERIES = 5
 
 _CODE_FENCE_RE = re.compile(r"^```(?:json)?\s*|\s*```$", re.IGNORECASE)
 
 _PROMPT_TEMPLATE = """\
-你是國立臺北科技大學的學生。請閱讀下面這條校規條文，想出 3 到 5 個學生實際可能會問的問題。
+你是國立臺北科技大學的學生。請閱讀下面這條校規條文，\
+想出 {min_queries} 到 {max_queries} 個學生實際可能會問的問題。
 
 要求：
 1. 用學生平常講話的口吻（口語、生活化），不要直接照抄條文裡的正式法律用詞。
@@ -40,6 +43,8 @@ def build_prompt(chunk: Chunk) -> str:
         meta.append(f"適用對象：{chunk.applies_to}")
     meta_lines = "\n".join(meta) + ("\n" if meta else "")
     return _PROMPT_TEMPLATE.format(
+        min_queries=MIN_QUERIES,
+        max_queries=MAX_QUERIES,
         doc_title=chunk.doc_title,
         article_no=chunk.article_no,
         meta_lines=meta_lines,

@@ -7,6 +7,7 @@ from datetime import date
 from pathlib import Path
 
 import pytest
+from google.genai.errors import APIError
 
 from regrag.ingest import load_expansions as ingest_load_expansions
 from regrag.ingest.expand import (
@@ -306,7 +307,10 @@ def test_main_creates_new_output_and_meta(tmp_path: Path, monkeypatch: pytest.Mo
         "fake-rules#art2": ["問題1", "問題2", "問題3"],
     }
     meta = json.loads(out.with_suffix(".meta.json").read_text(encoding="utf-8"))
-    assert meta == {
+    assert len(meta["runs"]) == 1
+    run = meta["runs"][0]
+    assert "timestamp" in run
+    assert {k: v for k, v in run.items() if k != "timestamp"} == {
         "model": "fake-new",
         "prompt_version": PROMPT_VERSION,
         "generated": 2,
@@ -351,12 +355,116 @@ def test_main_with_limit_keeps_existing_file(
         "fake-rules#art3": ["舊"],
     }
     meta = json.loads(out.with_suffix(".meta.json").read_text(encoding="utf-8"))
-    assert meta == {
+    assert len(meta["runs"]) == 1
+    run = meta["runs"][0]
+    assert {k: v for k, v in run.items() if k != "timestamp"} == {
         "model": "fake",
         "prompt_version": PROMPT_VERSION,
         "generated": 1,
         "total": 3,
     }
+
+
+def test_generate_one_does_not_retry_permanent_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    sleeps: list[float] = []
+    script = _load_script()
+    monkeypatch.setattr(script.time, "sleep", sleeps.append)
+
+    def fail(_: str) -> str:
+        raise RuntimeError("invalid model name")
+
+    with pytest.raises(RuntimeError, match="invalid model name"):
+        script._generate_one(fail, "prompt", 3, retry_delay=1.0)
+    assert sleeps == []
+
+
+def test_generate_one_retries_transient_api_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    sleeps: list[float] = []
+    script = _load_script()
+    monkeypatch.setattr(script.time, "sleep", sleeps.append)
+    calls = 0
+
+    def flaky(_: str) -> str:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            raise APIError(429, {"error": {"message": "rate limited"}})
+        return '{"queries": ["問題1", "問題2", "問題3"]}'
+
+    assert script._generate_one(flaky, "prompt", 2, retry_delay=1.0) == ["問題1", "問題2", "問題3"]
+    assert calls == 2
+    assert sleeps == [1.0]
+
+
+def test_generate_one_raises_permanent_api_error_without_retry(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sleeps: list[float] = []
+    script = _load_script()
+    monkeypatch.setattr(script.time, "sleep", sleeps.append)
+    calls = 0
+
+    def bad_request(_: str) -> str:
+        nonlocal calls
+        calls += 1
+        raise APIError(400, {"error": {"message": "API key not valid"}})
+
+    with pytest.raises(APIError):
+        script._generate_one(bad_request, "prompt", 3, retry_delay=1.0)
+    assert calls == 1
+    assert sleeps == []
+
+
+def test_main_appends_meta_runs_across_executions(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    chunks = _fake_chunks(2)
+    chunks_path = tmp_path / "chunks.jsonl"
+    chunks_path.write_text("\n".join(c.model_dump_json() for c in chunks), encoding="utf-8")
+    out = tmp_path / "expansions.jsonl"
+
+    class FirstClient:
+        model = "ollama-model"
+
+        def complete(self, prompt: str) -> str:
+            return '{"queries": ["舊1", "舊2", "舊3"]}'
+
+    class SecondClient:
+        model = "gemini-model"
+
+        def complete(self, prompt: str) -> str:
+            return '{"queries": ["新1", "新2", "新3"]}'
+
+    script = _load_script()
+    monkeypatch.setattr(script, "make_client", lambda _: FirstClient())
+    monkeypatch.setattr(
+        "sys.argv",
+        [
+            "gen_queries.py",
+            "--chunks",
+            str(chunks_path),
+            "--out",
+            str(out),
+            "--limit",
+            "1",
+            "--retry-delay",
+            "0",
+        ],
+    )
+    script.main()
+
+    monkeypatch.setattr(script, "make_client", lambda _: SecondClient())
+    monkeypatch.setattr(
+        "sys.argv",
+        ["gen_queries.py", "--chunks", str(chunks_path), "--out", str(out), "--retry-delay", "0"],
+    )
+    script.main()
+
+    runs = json.loads(out.with_suffix(".meta.json").read_text(encoding="utf-8"))["runs"]
+    assert [(r["model"], r["generated"], r["total"]) for r in runs] == [
+        ("ollama-model", 1, 1),
+        ("gemini-model", 1, 2),
+    ]
 
 
 def test_main_rejects_orphans_without_prune(

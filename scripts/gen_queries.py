@@ -10,10 +10,15 @@ import json
 import sys
 import time
 from collections.abc import Callable
+from datetime import UTC, datetime
 from pathlib import Path
+
+from google.genai.errors import APIError
 
 from regrag.ingest import load_chunks
 from regrag.ingest.expand import (
+    MAX_QUERIES,
+    MIN_QUERIES,
     PROMPT_VERSION,
     build_prompt,
     fill_expansions,
@@ -23,9 +28,17 @@ from regrag.ingest.expand import (
     write_expansions,
 )
 from regrag.llm.backends import Backend, make_client
+from regrag.llm.ollama import OllamaUnavailableError
+from regrag.llm.parsing import LLMOutputError
 
 DEFAULT_CHUNKS = Path("data/chunks.jsonl")
 DEFAULT_OUT = Path("data/expansions.jsonl")
+
+
+def _is_retryable_api_error(exc: APIError) -> bool:
+    """只重試 408／429／5xx 這類暫時性 API 錯誤，不重試 key 失效或 model 打錯。"""
+    code = getattr(exc, "code", None)
+    return code in (408, 429) or (isinstance(code, int) and 500 <= code < 600)
 
 
 def _generate_one(
@@ -39,12 +52,39 @@ def _generate_one(
     for attempt in range(retries + 1):
         try:
             raw = client_complete(prompt)
-            return parse_queries(raw, min_queries=3, max_queries=5)
-        except Exception as exc:  # noqa: BLE001 - 允許重試 LLM 呼叫與 JSON 解析錯誤
+            return parse_queries(raw, min_queries=MIN_QUERIES, max_queries=MAX_QUERIES)
+        except (
+            ValueError,
+            LLMOutputError,
+            OllamaUnavailableError,
+            TimeoutError,
+            ConnectionError,
+        ) as exc:
             last_err = exc
-            if attempt < retries and retry_delay > 0:
-                time.sleep(retry_delay * (2**attempt))
+        except APIError as exc:
+            if not _is_retryable_api_error(exc):
+                raise
+            last_err = exc
+        if attempt < retries and retry_delay > 0:
+            time.sleep(retry_delay * (2**attempt))
     raise RuntimeError(f"連續 {retries + 1} 次產生失敗：{last_err}") from last_err
+
+
+def _append_meta(meta_path: Path, entry: dict[str, object]) -> None:
+    """將本次執行紀錄 append 進 .meta.json 的 runs 清單。"""
+    runs: list[dict[str, object]] = []
+    if meta_path.exists():
+        old = json.loads(meta_path.read_text(encoding="utf-8"))
+        if isinstance(old, dict) and isinstance(old.get("runs"), list):
+            runs = list(old["runs"])
+        elif isinstance(old, dict):
+            runs = [old]
+    runs.append(entry)
+    meta_path.write_text(
+        json.dumps({"runs": runs}, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+        newline="\n",
+    )
 
 
 def main() -> None:
@@ -104,15 +144,15 @@ def main() -> None:
             raise SystemExit(130) from None
 
     if todo:
-        meta_path = args.out.with_suffix(".meta.json")
-        meta = {
-            "model": model_name,
-            "prompt_version": PROMPT_VERSION,
-            "generated": len(todo),
-            "total": written,
-        }
-        meta_path.write_text(
-            json.dumps(meta, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n"
+        _append_meta(
+            args.out.with_suffix(".meta.json"),
+            {
+                "timestamp": datetime.now(UTC).isoformat(timespec="seconds"),
+                "model": model_name,
+                "prompt_version": PROMPT_VERSION,
+                "generated": len(todo),
+                "total": written,
+            },
         )
     print(f"完成：共 {written} 條寫入 {args.out}（model={model_name}, prompt={PROMPT_VERSION}）")
 
