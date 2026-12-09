@@ -1,20 +1,30 @@
-import { useState, type FormEvent, type KeyboardEvent } from 'react'
+import { useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
+import { ArrowUp } from 'lucide-react'
 
-import { Button } from '@/components/ui/button'
 import { ASK_LIMITS } from '@/api/types'
+import { cn } from '@/lib/utils'
+
+import { useAutoHeight } from './useAutoHeight'
+
+const MAX_HEIGHT_PX = 200
 
 interface AskFormProps {
   onAsk: (query: string, k: number) => void
+  placeholder: string
   /** 顯示 k 值欄位（debug 模式）；不顯示時一律用預設 k */
   showK?: boolean
+  className?: string
 }
 
-/** 問題輸入框。Enter 送出、Shift+Enter 換行；空白或超過字數不能送。送出後清空，重問同一題用結果區的重試。 */
-export function AskForm({ onAsk, showK = false }: AskFormProps) {
+/** 輸入膠囊。Enter 送出、Shift+Enter 換行；空白或超過字數不能送。送出後清空，重問同一題用錯誤卡片的重試。 */
+export function AskForm({ onAsk, placeholder, showK = false, className }: AskFormProps) {
   const [query, setQuery] = useState('')
   const [k, setK] = useState<number>(ASK_LIMITS.defaultK)
+  const inputRef = useRef<HTMLTextAreaElement>(null)
   const trimmed = query.trim()
   const canSubmit = trimmed.length > 0 && query.length <= ASK_LIMITS.maxQueryChars
+
+  useAutoHeight(inputRef, MAX_HEIGHT_PX, query, placeholder)
 
   const submit = () => {
     if (!canSubmit) return
@@ -33,41 +43,45 @@ export function AskForm({ onAsk, showK = false }: AskFormProps) {
   }
 
   return (
-    <form onSubmit={onSubmit} className="flex flex-col gap-2 rounded-xl border bg-card p-3">
+    <form
+      onSubmit={onSubmit}
+      className={cn('composer flex items-end gap-1 py-1.5 pr-1.5 pl-2', className)}
+    >
       <label htmlFor="ask-query" className="sr-only">
         輸入你的校規問題
       </label>
       <textarea
+        ref={inputRef}
         id="ask-query"
-        rows={2}
+        rows={1}
         value={query}
         maxLength={ASK_LIMITS.maxQueryChars}
         onChange={(event) => setQuery(event.target.value)}
         onKeyDown={onKeyDown}
-        placeholder="輸入你的校規問題，例如「休學最多可以休幾年？」"
-        className="resize-none bg-transparent text-base outline-none"
+        placeholder={placeholder}
+        className="max-h-[200px] min-w-0 flex-auto resize-none bg-transparent px-3 py-2.5 text-base leading-normal outline-none placeholder:text-(--fg-muted)"
       />
-      <div className="flex items-center gap-3 text-sm text-muted-foreground">
-        {showK && (
-          <label className="flex items-center gap-1">
-            k
-            <input
-              type="number"
-              min={ASK_LIMITS.minK}
-              max={ASK_LIMITS.maxK}
-              value={k}
-              onChange={(event) => setK(Number(event.target.value))}
-              className="w-14 rounded border px-1"
-            />
-          </label>
-        )}
-        <span className="ml-auto">
-          {query.length} / {ASK_LIMITS.maxQueryChars}
-        </span>
-        <Button type="submit" disabled={!canSubmit}>
-          送出
-        </Button>
-      </div>
+      {showK && (
+        <label className="flex h-11 items-center gap-1 text-sm text-(--fg-muted)">
+          k
+          <input
+            type="number"
+            min={ASK_LIMITS.minK}
+            max={ASK_LIMITS.maxK}
+            value={k}
+            onChange={(event) => setK(Number(event.target.value))}
+            className="w-14 rounded border border-(--border-control) bg-transparent px-1"
+          />
+        </label>
+      )}
+      <button
+        type="submit"
+        aria-label="送出"
+        disabled={!canSubmit}
+        className="focusable flex size-11 shrink-0 items-center justify-center rounded-full bg-(--bg-accent) text-(--fg-on-accent) disabled:bg-(--bg-control-off) disabled:text-(--fg-muted)"
+      >
+        <ArrowUp size={18} strokeWidth={2.5} aria-hidden="true" />
+      </button>
     </form>
   )
 }

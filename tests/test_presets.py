@@ -176,6 +176,15 @@ def test_save_index_builds_with_its_own_preset(chunks, tmp_path):
     assert "加退" in bm25_terms and "加退" not in base_terms
 
 
+def test_bm25_preset_strips_question_words(chunks):
+    r = presets.build("bm25", chunks)
+    assert r.query_expander is not None
+    rewritten = r.query_expander("什麼時候可以加退選")
+    assert "什麼" not in rewritten and "可以" not in rewritten and "加退選" in rewritten
+    # baseline 是對照組，不做任何查詢改寫
+    assert presets.build("baseline", chunks).query_expander is None
+
+
 # ---- 消融變體：doc_title 與 doc2query 問法 ----
 
 EXPANSIONS = FIX / "expansions.jsonl"

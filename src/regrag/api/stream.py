@@ -3,6 +3,7 @@
 事件格式（每個事件一行 data，JSON）：
 - retrieval：{"request_id", "retrieval": RetrievalResult}
 - answer：   {"request_id", "answer": Answer}
+- clarify：  {"request_id", "options": [學制, ...]}；要先問學制，不會再有 answer
 - error：    {"request_id", "status", "detail", "retryable"}；status 沿用 /ask 的 HTTP 狀態意義
 """
 
@@ -12,9 +13,9 @@ from dataclasses import dataclass
 from typing import Any
 
 from regrag.api.errors import classify
+from regrag.llm import Step
+from regrag.llm.programs import Clarification
 from regrag.schemas import Answer, RetrievalResult
-
-Step = RetrievalResult | Answer
 
 # 沿用 nginx 的慣例：使用者在回答完成前就關掉連線（例如送出了新問題）
 CLIENT_CLOSED = 499
@@ -27,6 +28,7 @@ class Outcome:
     status: int
     answer: Answer | None = None
     retrieval: RetrievalResult | None = None
+    clarification: Clarification | None = None
     error: Exception | None = None
 
 
@@ -57,6 +59,11 @@ def stream_answer(
                 retrieval = step
                 payload = {"request_id": request_id, "retrieval": step.model_dump(mode="json")}
                 yield format_sse("retrieval", payload)
+            elif isinstance(step, Clarification):
+                yield format_sse(
+                    "clarify", {"request_id": request_id, "options": list(step.options)}
+                )
+                report(Outcome(200, retrieval=retrieval, clarification=step))
             else:
                 answer = step
                 yield format_sse(
@@ -65,7 +72,7 @@ def stream_answer(
                 # 能走到這裡，代表呼叫端在回答送出後又來要下一段，連線還在
                 report(Outcome(200, answer=step))
         if not reported:
-            raise RuntimeError("answer_steps 沒有交出 Answer")
+            raise RuntimeError("answer_steps 沒有交出 Answer 或 Clarification")
     except Exception as exc:
         err = classify(exc)
         report(Outcome(err.status, retrieval=retrieval, error=exc))

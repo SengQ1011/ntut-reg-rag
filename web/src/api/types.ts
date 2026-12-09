@@ -13,6 +13,11 @@ export type Citation = Schemas['Citation']
 export type AskRequest = Schemas['AskRequest']
 export type FeedbackRequest = Schemas['FeedbackRequest']
 export type FeedbackReason = NonNullable<FeedbackRequest['reason']>
+/** 使用者選的學制；「全部」代表各學制都看 */
+export type ProgramChoice = NonNullable<AskRequest['program']>
+export type Program = Exclude<ProgramChoice, typeof ALL_PROGRAMS>
+/** 和後端 src/regrag/llm/programs.py 的 ALL_PROGRAMS 一致 */
+export const ALL_PROGRAMS = '全部'
 
 /**
  * /ask/stream 交給畫面的事件。OpenAPI 描述不了 SSE，所以事件外殼在這裡手寫；
@@ -21,6 +26,8 @@ export type FeedbackReason = NonNullable<FeedbackRequest['reason']>
 export type StreamEvent =
   | { type: 'retrieval'; requestId: string; retrieval: RetrievalResult }
   | { type: 'answer'; requestId: string; answer: Answer }
+  /** 各學制規定不同，要先問使用者是哪個學制；不會再有 answer */
+  | { type: 'clarify'; requestId: string; options: Program[] }
 
 /** 和後端 src/regrag/api/app.py 的 AskRequest 限制一致。 */
 export const ASK_LIMITS = { maxQueryChars: 500, minK: 1, maxK: 20, defaultK: 5 } as const

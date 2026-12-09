@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 
 from regrag.api import app as api_app
 from regrag.api.app import MAX_K, MAX_QUERY_CHARS, REQUEST_ID_HEADER, backend_from_env, create_app
-from regrag.llm.ollama import OllamaContextOverflowError, OllamaError
+from regrag.llm.ollama import OllamaContextOverflowError, OllamaError, OllamaUnavailableError
 from regrag.llm.parsing import LLMOutputError
 from regrag.schemas import Answer, RetrievalResult
 
@@ -50,6 +50,7 @@ def test_ask_default_k_and_strips_query(make_steps: MakeSteps, make_client: Make
         {"query": "選課", "k": 0},
         {"query": "選課", "k": MAX_K + 1},
         {"query": "選課", "backend": "gemini"},
+        {"query": "選課", "program": "博士班"},
     ],
 )
 def test_ask_rejects_bad_request(
@@ -67,7 +68,8 @@ def test_ask_rejects_bad_request(
     ("error", "status", "detail"),
     [
         (LLMOutputError("壞掉的 JSON", "raw"), 502, "模型回答格式有誤，請再試一次"),
-        (OllamaError("連不上 Ollama"), 503, "模型服務暫時無法使用，請稍後再試"),
+        (OllamaUnavailableError("連不上 Ollama"), 503, "模型服務暫時無法使用，請稍後再試"),
+        (OllamaError("Ollama 回 HTTP 404"), 500, "模型服務發生錯誤，請通知管理員"),
         (RuntimeError("C:/secret/path 出錯"), 500, "系統發生錯誤，請稍後再試"),
     ],
 )
@@ -179,9 +181,9 @@ def test_default_steps_fn_uses_env_backend(
     fake = make_steps()
     backends: list[str] = []
 
-    def fake_answer_steps(query: str, k: int = 5, backend: str = "ollama"):
+    def fake_answer_steps(query: str, k: int = 5, backend: str = "ollama", **kwargs):
         backends.append(backend)
-        return fake(query, k)
+        return fake(query, k, **kwargs)
 
     monkeypatch.setenv(api_app.BACKEND_ENV, "gemini")
     monkeypatch.setattr(api_app.llm, "answer_steps", fake_answer_steps)
@@ -199,3 +201,14 @@ def test_fake_steps_is_lazy_like_answer_steps(make_steps: MakeSteps) -> None:
     assert steps.calls == []
     next(gen)
     assert steps.calls == [("選課", 1)]
+
+
+def test_ask_never_clarifies_but_passes_program(
+    make_steps: MakeSteps, make_client: MakeClient
+) -> None:
+    """/ask 的回應一定是 Answer：不反問，但使用者選的學制照樣傳下去。"""
+    steps = make_steps()
+    resp = make_client(steps).post("/ask", json={"query": "學分", "program": "五專部"})
+
+    assert resp.status_code == 200
+    assert steps.programs == [("五專部", False)]

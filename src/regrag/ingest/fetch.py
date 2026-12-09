@@ -12,8 +12,10 @@ import time
 import urllib.request
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
+
+from regrag.ingest.manifest import MAIN_EXT, snapshot_path
 
 TAIPEI = timezone(timedelta(hours=8))
 USER_AGENT = "regulation-inventory/0.1"
@@ -23,8 +25,6 @@ MAX_BYTES = 50 * 1024 * 1024
 MANIFEST_FIELDS = ("doc_id", "kind", "url", "fetched_at", "sha256", "bytes", "http_status")
 # 下載順序，不在表內的 priority 不下載
 PRIORITY_ORDER = {"MVP": 0, "later": 1}
-# 盤點表的 format 對應法規本文應有的副檔名
-MAIN_EXT = {"html": "html", "pdf-text": "pdf", "pdf-scan": "pdf"}
 
 
 @dataclass(frozen=True)
@@ -68,13 +68,6 @@ def detect_ext(content_type: str, body: bytes) -> str | None:
     if mime == "text/html" and body:
         return "html"
     return None
-
-
-def snapshot_path(raw_dir: Path, doc_id: str, day: date, ext: str, n: int | None = None) -> Path:
-    """回傳快照路徑；n 是沿革連結的順序，法規本文傳 None。"""
-    prefix = "" if n is None else "history-"
-    suffix = "" if n is None else f"-{n}"
-    return raw_dir / doc_id / f"{prefix}{day:%Y%m%d}{suffix}.{ext}"
 
 
 def record_snapshot(

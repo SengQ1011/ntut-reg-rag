@@ -2,10 +2,23 @@
  * 呼叫後端 API。錯誤一律轉成 ApiError，畫面只要處理一種錯誤。
  * 狀態碼的意義見 src/regrag/api/errors.py；status 0 代表沒拿到伺服器的回應（斷線等）。
  */
-import { parseSse } from './sse'
-import type { Answer, AskRequest, FeedbackRequest, RetrievalResult, StreamEvent } from './types'
+import { parseSse, type SseMessage } from './sse'
+import type {
+  Answer,
+  AskRequest,
+  FeedbackRequest,
+  Program,
+  RetrievalResult,
+  StreamEvent,
+} from './types'
 
 export const REQUEST_ID_HEADER = 'X-Request-ID'
+
+/**
+ * 沒有 error 事件可看時，用狀態碼判斷；要和 src/regrag/api/errors.py 的 retryable 一致。
+ * 503 只代表模型服務連不到或逾時；模型沒 pull 等要人處理的錯誤是 500。
+ */
+const RETRYABLE_STATUSES: ReadonlySet<number> = new Set([502, 503])
 
 const MESSAGES = {
   network: '無法連線到伺服器，請確認服務已啟動',
@@ -17,7 +30,7 @@ const MESSAGES = {
 export class ApiError extends Error {
   readonly status: number
   readonly detail: string
-  /** 同一題原樣重送有沒有機會成功；由後端決定（目前只有 502） */
+  /** 同一題原樣重送有沒有機會成功。有回應時由後端決定（目前是 502、503）；斷線一律可以 */
   readonly retryable: boolean
   /** 回報問題時拿它 grep 後端的 request log；沒連上伺服器時為 null */
   readonly requestId: string | null
@@ -46,7 +59,7 @@ async function postJson(path: string, body: unknown, signal?: AbortSignal): Prom
     })
   } catch (error) {
     if (isAbort(error)) throw error
-    throw new ApiError(0, MESSAGES.network, false, null)
+    throw new ApiError(0, MESSAGES.network, true, null)
   }
 }
 
@@ -60,7 +73,7 @@ async function errorFromResponse(response: Response): Promise<ApiError> {
       : response.status === 422
         ? MESSAGES.invalidQuery
         : MESSAGES.unknown
-  return new ApiError(response.status, detail, response.status === 502, requestId)
+  return new ApiError(response.status, detail, RETRYABLE_STATUSES.has(response.status), requestId)
 }
 
 interface ErrorEventData {
@@ -70,8 +83,21 @@ interface ErrorEventData {
   retryable: boolean
 }
 
+/** 收到一半斷線時 reader 會丟 TypeError，統一轉成 ApiError。 */
+async function* readEvents(
+  body: ReadableStream<Uint8Array>,
+  requestId: string | null,
+): AsyncGenerator<SseMessage> {
+  try {
+    yield* parseSse(body)
+  } catch (error) {
+    if (isAbort(error)) throw error
+    throw new ApiError(0, MESSAGES.incomplete, true, requestId)
+  }
+}
+
 /**
- * 問一題：先交出檢索結果，再交出回答。中途失敗丟 ApiError；被 signal 取消時丟 AbortError。
+ * 問一題：先交出檢索結果，再交出回答或反問（要先選學制）。中途失敗丟 ApiError；被 signal 取消時丟 AbortError。
  */
 export async function* askStream(
   request: AskRequest,
@@ -82,7 +108,7 @@ export async function* askStream(
   const requestId = response.headers.get(REQUEST_ID_HEADER)
   if (!response.body) throw new ApiError(0, MESSAGES.incomplete, false, requestId)
 
-  for await (const message of parseSse(response.body)) {
+  for await (const message of readEvents(response.body, requestId)) {
     const data: unknown = JSON.parse(message.data)
     if (message.event === 'retrieval') {
       const { request_id, retrieval } = data as { request_id: string; retrieval: RetrievalResult }
@@ -91,12 +117,16 @@ export async function* askStream(
       const { request_id, answer } = data as { request_id: string; answer: Answer }
       yield { type: 'answer', requestId: request_id, answer }
       return
+    } else if (message.event === 'clarify') {
+      const { request_id, options } = data as { request_id: string; options: Program[] }
+      yield { type: 'clarify', requestId: request_id, options }
+      return
     } else if (message.event === 'error') {
       const { status, detail, retryable, request_id } = data as ErrorEventData
       throw new ApiError(status, detail, retryable, request_id)
     }
   }
-  throw new ApiError(0, MESSAGES.incomplete, false, requestId)
+  throw new ApiError(0, MESSAGES.incomplete, true, requestId)
 }
 
 export async function sendFeedback(feedback: FeedbackRequest): Promise<void> {

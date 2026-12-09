@@ -1,7 +1,8 @@
 """② 檢索器設定與索引存取。
 
 設定（preset）：
-- bm25：正式版。bigram ＋ 校務詞庫 ＋ 口語查詢擴展，索引含篇章名（chapter）。
+- bm25：正式版。bigram ＋ 校務詞庫 ＋ 口語查詢擴展 ＋ 查詢時拿掉問句用語，
+  索引含篇章名（chapter）。
   search() 預設用這個。
 - baseline：kickoff 規定的對照組。漢字單字切分、不加詞庫、只索引條文內容。
 - bm25-exp、bm25-title、bm25-exp-title、bm25-maxp、bm25-rrf、bm25f、bm25f-exp、
@@ -42,7 +43,12 @@ from regrag.retrieval.bm25 import (
     make_doc_text,
     text_only,
 )
-from regrag.retrieval.lexicon import DEFAULT_PATH, load_lexicon, make_expander, make_tokenizer
+from regrag.retrieval.lexicon import (
+    DEFAULT_PATH,
+    load_lexicon,
+    make_query_rewriter,
+    make_tokenizer,
+)
 from regrag.schemas import Chunk
 
 INDEX_FORMAT = 1
@@ -149,7 +155,7 @@ def make_preset(
         lexicon = load_lexicon(path)
         sig = "bigram+userdict+chapter:" + hashlib.sha256(path.read_bytes()).hexdigest()
         tokenizer = make_tokenizer(lexicon, bigram_tokenize)
-        return Preset("bm25", tokenizer, make_expander(lexicon), chapter_and_text, sig)
+        return Preset("bm25", tokenizer, make_query_rewriter(lexicon), chapter_and_text, sig)
     names = dict.fromkeys((*PRESET_NAMES, *ABLATION_NAMES))
     raise ValueError(f"未知的 preset：{name}（可用：{', '.join(names)}）")
 

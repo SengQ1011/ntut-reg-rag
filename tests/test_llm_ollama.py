@@ -9,7 +9,12 @@ from typing import Any
 import pytest
 
 from regrag.llm import ollama
-from regrag.llm.ollama import OllamaClient, OllamaContextOverflowError, OllamaError
+from regrag.llm.ollama import (
+    OllamaClient,
+    OllamaContextOverflowError,
+    OllamaError,
+    OllamaUnavailableError,
+)
 from regrag.llm.parsing import LLMOutputError
 
 OK_BODY = {
@@ -135,8 +140,9 @@ def test_error_field_in_body_raises(fake_urlopen: FakeUrlopen):
 
 def test_http_error_includes_server_message(fake_urlopen: FakeUrlopen):
     fake_urlopen.raises = _http_error(404, b'{"error": "model \\"fake-qwen\\" not found"}')
-    with pytest.raises(OllamaError, match="404.*not found.*ollama pull fake-qwen"):
+    with pytest.raises(OllamaError, match="404.*not found.*ollama pull fake-qwen") as exc_info:
         OllamaClient(model="fake-qwen").complete("p")
+    assert not isinstance(exc_info.value, OllamaUnavailableError)  # 模型沒 pull，重送也沒用
 
 
 def test_context_overflow_raises_with_prompt_tokens(fake_urlopen: FakeUrlopen):
@@ -176,13 +182,13 @@ def test_http_error_with_non_json_body(fake_urlopen: FakeUrlopen):
 
 def test_connection_refused_raises_helpful_error(fake_urlopen: FakeUrlopen):
     fake_urlopen.raises = urllib.error.URLError(ConnectionRefusedError(10061, "refused"))
-    with pytest.raises(OllamaError, match="連不到 Ollama.*http://localhost:11434"):
+    with pytest.raises(OllamaUnavailableError, match="連不到 Ollama.*http://localhost:11434"):
         OllamaClient(model="fake-qwen").complete("p")
 
 
 def test_read_timeout_raises_ollama_error(fake_urlopen: FakeUrlopen):
     fake_urlopen.raises = TimeoutError("timed out")
-    with pytest.raises(OllamaError, match="逾時"):
+    with pytest.raises(OllamaUnavailableError, match="逾時"):
         OllamaClient(model="fake-qwen").complete("p")
 
 
