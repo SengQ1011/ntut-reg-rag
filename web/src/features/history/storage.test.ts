@@ -18,7 +18,7 @@ describe('saveHistory / loadHistory', () => {
     expect(loadHistory()).toEqual([{ ...turn('a'), restored: true }])
   })
 
-  it('saves only done turns', () => {
+  it('saves done and running turns, not aborted or failed ones', () => {
     const asked = { query: 'q', k: 5 }
     saveHistory([
       turn('a'),
@@ -31,7 +31,21 @@ describe('saveHistory / loadHistory', () => {
         error: new ApiError(0, 'x', false, null),
       }),
     ])
-    expect(loadHistory().map((item) => item.id)).toEqual(['a'])
+    expect(loadHistory().map((item) => item.id)).toEqual(['a', 'c'])
+  })
+
+  it('restores a running turn as an interrupted error that can be retried', () => {
+    const running: Turn = {
+      ...turn('a', { phase: 'retrieving', query: '問題a', k: 5, startedAt: 1 }),
+      program: '大學部',
+    }
+    saveHistory([running])
+    const [restored] = loadHistory()
+    expect(restored).toMatchObject({ id: 'a', query: '問題a', k: 5, program: '大學部' })
+    expect(restored?.state).toMatchObject({ phase: 'error', error: { retryable: true } })
+
+    saveHistory([restored!]) // 再整理一次也要在
+    expect(loadHistory()).toEqual([restored])
   })
 
   it('keeps the newest turns when there are too many', () => {
@@ -78,8 +92,8 @@ describe('saveHistory / loadHistory', () => {
 })
 
 describe('saveHistory / loadHistory program', () => {
-  it('round-trips the chosen program and options', () => {
-    const chosen: Turn = { ...turn('a'), program: '大學部', options: ['大學部', '研究所'] }
+  it('round-trips the chosen and applied programs', () => {
+    const chosen: Turn = { ...turn('a'), program: '大學部', applied: ['大學部'] }
     saveHistory([chosen])
     expect(loadHistory()).toEqual([{ ...chosen, restored: true }])
   })
@@ -92,7 +106,7 @@ describe('saveHistory / loadHistory program', () => {
   it('drops everything when program has the wrong shape', () => {
     saveHistory([turn('a')])
     const saved = JSON.parse(window.localStorage.getItem(HISTORY_KEY) ?? '[]') as object[]
-    window.localStorage.setItem(HISTORY_KEY, JSON.stringify([{ ...saved[0], options: [1] }]))
+    window.localStorage.setItem(HISTORY_KEY, JSON.stringify([{ ...saved[0], applied: [1] }]))
     expect(loadHistory()).toEqual([])
   })
 })

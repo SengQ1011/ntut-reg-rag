@@ -21,7 +21,7 @@ describe('askReducer', () => {
   it('retrieval event → generating with the hits', () => {
     const state = askReducer(askReducer(initialAskState, start), {
       type: 'event',
-      event: { type: 'retrieval', requestId: RID, retrieval: fakeRetrieval },
+      event: { type: 'retrieval', requestId: RID, retrieval: fakeRetrieval, programs: [] },
     })
     expect(state).toMatchObject({ phase: 'generating', requestId: RID, retrieval: fakeRetrieval })
   })
@@ -83,7 +83,7 @@ describe('askReducer', () => {
     const snapshot = structuredClone(before)
     askReducer(before, {
       type: 'event',
-      event: { type: 'retrieval', requestId: RID, retrieval: fakeRetrieval },
+      event: { type: 'retrieval', requestId: RID, retrieval: fakeRetrieval, programs: [] },
     })
     expect(before).toEqual(snapshot)
   })

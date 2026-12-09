@@ -1,15 +1,15 @@
 import type { CSSProperties } from 'react'
 
-import type { ProgramChoice } from '@/api/types'
+import { PROGRAMS, type ProgramChoice } from '@/api/types'
 
 import type { Turn } from '@/features/history/historyState'
 import { Feedback } from '@/features/feedback/Feedback'
 
 import { AnswerCard } from './AnswerCard'
-import { ClarifyCard } from './ClarifyCard'
+import { ClarifyCard, type ClarifyKind } from './ClarifyCard'
 import { ErrorCard } from './ErrorCard'
 import { LoadingCard } from './LoadingCard'
-import { programLabel } from './programLabel'
+import { scopeLabel } from './programLabel'
 import { RefusedCard } from './RefusedCard'
 
 interface ThreadTurnProps {
@@ -20,7 +20,7 @@ interface ThreadTurnProps {
   onRetry?: () => void
   /** 正在問學制、而且是最後一題時才給 */
   onChoose?: (program: ProgramChoice) => void
-  /** 選過學制、可以重新選時才給 */
+  /** 可以重新選學制時才給 */
   onRechoose?: () => void
   /** 重新選到一半、可以取消時才給 */
   onCancelRechoose?: () => void
@@ -40,6 +40,12 @@ function AbortedCard() {
 type TurnBodyProps = Omit<ThreadTurnProps, 'index' | 'onRechoose'>
 type DoneState = Extract<Turn['state'], { phase: 'done' }>
 
+function clarifyKind(setup: boolean | undefined, optionCount: number): ClarifyKind {
+  if (setup) return 'setup'
+  // 模糊說法只會列出其中幾個；全部列出的是使用者自己要換
+  return optionCount === PROGRAMS.length ? 'rechoose' : 'ambiguous'
+}
+
 /** 還沒有回答時的卡片；完成的題沒有。 */
 function StatusCard({ turn, onRetry, onChoose, onCancelRechoose, debug }: TurnBodyProps) {
   const { state, previous } = turn
@@ -54,6 +60,7 @@ function StatusCard({ turn, onRetry, onChoose, onCancelRechoose, debug }: TurnBo
       return (
         <>
           <ClarifyCard
+            kind={clarifyKind(turn.setup, state.options.length)}
             options={state.options}
             onChoose={onChoose}
             onCancel={onCancelRechoose}
@@ -62,7 +69,7 @@ function StatusCard({ turn, onRetry, onChoose, onCancelRechoose, debug }: TurnBo
           />
           {previous && (
             <p className="-mb-2 text-sm text-(--fg-muted)">
-              原本的回答（學制：{programLabel(previous.program)}）
+              原本的回答（學制：{scopeLabel(previous.program, previous.applied)}）
             </p>
           )}
         </>
@@ -128,11 +135,11 @@ function TurnBody(props: TurnBodyProps) {
   )
 }
 
-/** 選過的學制，放在提問下面；最後一題可以重新選。 */
-function ProgramLine({ program, onRechoose }: { program: ProgramChoice; onRechoose?: () => void }) {
+/** 這題用的學制，放在提問下面；最後一題可以重新選。 */
+function ProgramLine({ label, onRechoose }: { label: string; onRechoose?: () => void }) {
   return (
     <p className="-mt-2 flex flex-wrap items-center justify-end gap-1 text-sm text-(--fg-muted)">
-      學制：{programLabel(program)}
+      學制：{label}
       {onRechoose && (
         <>
           <span aria-hidden="true">·</span>
@@ -150,7 +157,8 @@ function ProgramLine({ program, onRechoose }: { program: ProgramChoice; onRechoo
 }
 
 export function ThreadTurn({ index, onRechoose, ...props }: ThreadTurnProps) {
-  const { program, state } = props.turn
+  const { program, applied, state } = props.turn
+  const label = scopeLabel(program, applied)
   return (
     <section
       id={`turn-${index + 1}`}
@@ -163,8 +171,8 @@ export function ThreadTurn({ index, onRechoose, ...props }: ThreadTurnProps) {
           {props.turn.query}
         </p>
       </div>
-      {program !== undefined && state.phase !== 'clarify' && (
-        <ProgramLine program={program} onRechoose={onRechoose} />
+      {label !== undefined && state.phase !== 'clarify' && (
+        <ProgramLine label={label} onRechoose={onRechoose} />
       )}
       <TurnBody {...props} />
     </section>

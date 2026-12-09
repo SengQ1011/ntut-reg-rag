@@ -10,8 +10,8 @@ from regrag.llm.programs import (
     ALL_PROGRAMS,
     PROGRAMS,
     Plan,
+    applied_programs,
     keep_programs,
-    needs_clarification,
     ordered,
     plan_for,
     program_of,
@@ -148,18 +148,6 @@ def test_every_collected_regulation_has_programs() -> None:
     assert sorted(programs_module.DOC_PROGRAMS.keys() - doc_ids) == []
 
 
-def test_needs_clarification_when_two_programs_in_hits(
-    fake_chunks: list[Chunk], make_retrieval
-) -> None:
-    grad = _chunk(fake_chunks[0], "grad", CHAPTERS["研究所"])
-    grad2 = _chunk(fake_chunks[0], "grad2", CHAPTERS["研究所"])
-    five = _chunk(fake_chunks[0], "five", CHAPTERS["五專部"])
-
-    assert needs_clarification(make_retrieval("q", [grad, fake_chunks[1], five]).hits)
-    assert not needs_clarification(make_retrieval("q", [grad, grad2, fake_chunks[1]]).hits)
-    assert not needs_clarification(make_retrieval("q", fake_chunks).hits)
-
-
 @pytest.mark.parametrize(
     ("query", "program", "clarify", "plan"),
     [
@@ -172,7 +160,9 @@ def test_needs_clarification_when_two_programs_in_hits(
         ),
         ("最多修幾學分？", None, False, Plan("最多修幾學分？")),
         ("大學部最多修幾學分？", None, False, Plan("大學部最多修幾學分？")),  # answer() 照舊
-        ("最多修幾學分？", None, True, Plan("最多修幾學分？", check_hits=True)),
+        ("最多修幾學分？", None, True, Plan("最多修幾學分？")),  # 不看檢索結果猜要不要問
+        # 手動選的學制：問題沒有模糊說法就不加前綴
+        ("最多修幾學分？", "大學部", True, Plan("最多修幾學分？", filter=frozenset({"大學部"}))),
         (
             "大學部最多修幾學分？",
             None,
@@ -189,3 +179,53 @@ def test_needs_clarification_when_two_programs_in_hits(
 )
 def test_plan_for(query: str, program, clarify: bool, plan: Plan) -> None:
     assert plan_for(query, program, clarify) == plan
+
+
+_GRAD = frozenset({"研究所", "碩士在職專班"})
+
+
+@pytest.mark.parametrize(
+    ("query", "default", "plan"),
+    [
+        # 問題沒寫學制：用記住的
+        ("最多修幾學分？", "大學部", Plan("最多修幾學分？", filter=frozenset({"大學部"}))),
+        ("最多修幾學分？", ALL_PROGRAMS, Plan("最多修幾學分？")),
+        # 問題寫了別的學制：以問題為準
+        ("五專可以休學幾年？", "大學部", Plan("五專可以休學幾年？", filter=frozenset({"五專部"}))),
+        # 說法模糊但記住的是其中之一：直接用，不問
+        (
+            "研究生最多修幾學分？",
+            "碩士在職專班",
+            Plan("碩士在職專班 研究生最多修幾學分？", filter=frozenset({"碩士在職專班"})),
+        ),
+        # 說法模糊又對不上：問，選項也列出自己的學制
+        ("研究生最多修幾學分？", "大學部", Plan("研究生最多修幾學分？", ask=_GRAD | {"大學部"})),
+        ("研究生最多修幾學分？", ALL_PROGRAMS, Plan("研究生最多修幾學分？", ask=_GRAD)),
+    ],
+)
+def test_plan_for_with_default_program(query: str, default, plan: Plan) -> None:
+    assert plan_for(query, None, True, default) == plan
+
+
+def test_default_program_still_applies_when_not_clarifying() -> None:
+    assert plan_for("最多修幾學分？", None, False, "大學部").filter == frozenset({"大學部"})
+    assert plan_for("研究生學分？", None, False, "大學部") == Plan("研究生學分？", filter=_GRAD)
+
+
+def test_manual_choice_beats_query_and_default() -> None:
+    plan = plan_for("五專可以休學幾年？", "大學部", True, "研究所")
+    assert plan.filter == frozenset({"大學部"})
+
+
+def test_applied_programs_lists_the_filter() -> None:
+    assert applied_programs("研究生學分？", default_program="研究所") == ["研究所"]
+    assert applied_programs("最多修幾學分？") == []
+    assert applied_programs("研究生學分？", default_program="大學部") == []  # 要先問
+
+
+def test_applied_programs_follows_clarify() -> None:
+    assert applied_programs("研究生學分？", default_program="大學部", clarify=False) == [
+        "研究所",
+        "碩士在職專班",
+    ]
+    assert applied_programs("五專部學分？", clarify=False) == []
