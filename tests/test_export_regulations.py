@@ -23,10 +23,15 @@ def script() -> ModuleType:
     return module
 
 
-def _manifest(tmp_path: Path, *fetched_at: str) -> Path:
+def _manifest(tmp_path: Path, *rows: tuple[str, str]) -> Path:
+    """rows 是 (doc_id, 抓取日)，照給的順序寫成法規本文的紀錄。"""
     path = tmp_path / "manifest.csv"
-    rows = [f"fake-{i},main,{value}" for i, value in enumerate(fetched_at)]
-    path.write_text("\n".join(["doc_id,kind,fetched_at", *rows]) + "\n", encoding="utf-8")
+    lines = [
+        f"{doc_id},main,https://example.com/{doc_id}.pdf,{day}T12:00:00+08:00,fake-sha256"
+        for doc_id, day in rows
+    ]
+    header = "doc_id,kind,url,fetched_at,sha256"
+    path.write_text("\n".join([header, *lines]) + "\n", encoding="utf-8")
     return path
 
 
@@ -64,15 +69,37 @@ def test_display_title(script: ModuleType, doc_title: str, expected: str) -> Non
     assert script.display_title(doc_title) == expected
 
 
-def test_earliest_fetched_date(script: ModuleType, tmp_path: Path) -> None:
-    """只重抓幾部時，日期不能讓人以為全部都是那天抓的，所以取最早的。"""
-    path = _manifest(tmp_path, "2026-11-29T12:14:07+08:00", "2026-11-28T09:00:00+08:00", "", "壞掉")
-    assert script.earliest_fetched_date(path) == "2026-11-28"
+@pytest.mark.parametrize(
+    ("rows", "expected"),
+    [
+        # 全部重抓過：舊的那幾列不算，日期要往前走
+        (
+            [("fake-a", "2026-11-29"), ("fake-b", "2026-11-29")]
+            + [("fake-a", "2026-12-20"), ("fake-b", "2026-12-20")],
+            "2026-12-20",
+        ),
+        # 只重抓一部：不能讓人以為全部都是那天抓的
+        (
+            [("fake-a", "2026-11-29"), ("fake-b", "2026-11-29"), ("fake-a", "2026-12-20")],
+            "2026-11-29",
+        ),
+        # 沒收錄在清單的法規不影響日期
+        (
+            [("fake-unlisted", "2026-11-01"), ("fake-a", "2026-12-20"), ("fake-b", "2026-12-21")],
+            "2026-12-20",
+        ),
+    ],
+)
+def test_oldest_snapshot_date(
+    script: ModuleType, tmp_path: Path, rows: list[tuple[str, str]], expected: str
+) -> None:
+    path = _manifest(tmp_path, *rows)
+    assert script.oldest_snapshot_date(path, {"fake-a", "fake-b"}) == expected
 
 
 def test_no_usable_fetched_date_is_null(script: ModuleType, tmp_path: Path) -> None:
-    assert script.earliest_fetched_date(tmp_path / "missing.csv") is None
-    assert script.earliest_fetched_date(_manifest(tmp_path, "")) is None
+    assert script.oldest_snapshot_date(tmp_path / "missing.csv", {"fake-a"}) is None
+    assert script.oldest_snapshot_date(_manifest(tmp_path), {"fake-a"}) is None
 
 
 def test_main_writes_stable_json(script: ModuleType, tmp_path: Path) -> None:

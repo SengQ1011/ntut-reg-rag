@@ -5,15 +5,13 @@
 """
 
 import argparse
-import csv
 import json
 import sys
 from collections.abc import Iterable
-from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 
-from regrag.ingest import load_chunks
+from regrag.ingest import load_chunks, load_latest_main_snapshots
 from regrag.schemas import Chunk
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -44,24 +42,15 @@ def list_regulations(chunks: Iterable[Chunk]) -> list[dict[str, Any]]:
     ]
 
 
-def _parse_day(value: str | None) -> date | None:
-    try:
-        return datetime.fromisoformat(value or "").date()
-    except ValueError:
-        return None
+def oldest_snapshot_date(manifest: Path, doc_ids: set[str]) -> str | None:
+    """清單上各法規最新一次抓取裡，最早的那天；檔案不存在或沒有紀錄就是 None。
 
-
-def earliest_fetched_date(manifest: Path) -> str | None:
-    """manifest 裡最早的抓取日期；檔案不存在或沒有可用的日期就是 None。
-
-    取最早而不是最新：只重抓幾部法規時，畫面上的日期才不會讓人以為全部都是那天抓的。
+    只重抓幾部時，日期不能讓人以為全部都是那天抓的；全部重抓後則要跟著更新。
     """
     if not manifest.is_file():
         return None
-    with manifest.open(encoding="utf-8-sig", newline="") as f:
-        days = [_parse_day(row.get("fetched_at")) for row in csv.DictReader(f)]
-    earliest = min((day for day in days if day), default=None)
-    return earliest.isoformat() if earliest else None
+    snapshots = load_latest_main_snapshots(manifest)
+    return min((s.fetched_at[:10] for s in snapshots.values() if s.doc_id in doc_ids), default=None)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -71,9 +60,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--manifest", type=Path, default=DEFAULT_MANIFEST)
     args = parser.parse_args(argv)
 
+    regulations = list_regulations(load_chunks(args.chunks))
     data = {
-        "fetched_date": earliest_fetched_date(args.manifest),
-        "regulations": list_regulations(load_chunks(args.chunks)),
+        "fetched_date": oldest_snapshot_date(args.manifest, {r["doc_id"] for r in regulations}),
+        "regulations": regulations,
     }
     args.output.parent.mkdir(parents=True, exist_ok=True)
     text = json.dumps(data, ensure_ascii=False, indent=2)
