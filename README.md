@@ -85,4 +85,14 @@ uv run --env-file .env python -m regrag.ask "問題"
 
 ## 評估數字
 
-（MVP 完成後填入：Recall@5、MRR、nDCG@10，並註明資料版本與 dev set 版本）
+dev set `dev-v1`（35 題有解，無解題不算）；資料為 `data/chunks.jsonl` 777 條。
+
+| 設定 | Recall@5 | MRR | nDCG@10 |
+|---|---|---|---|
+| bm25（正式版） | 0.2840 | 0.7952 | 0.5982 |
+| baseline（單字切分、無詞庫） | 0.1577 | 0.5756 | 0.3711 |
+
+- Recall@5 與 MRR 把 1 分、2 分都算相關；nDCG@10 用 0／1／2 分級。
+- 每題平均有 13.5 條相關條文，前 5 名全對時 Recall@5 最高也只有 0.455。
+- bm25 的數字就是 `eval/baseline.json`，CI 用它做回歸檢查。重建基準時這張表要一起更新。
+- 重現：`uv run python scripts/run_retrieval.py`，再對 `eval/runs/` 的兩個檔案跑 `run_eval`。
