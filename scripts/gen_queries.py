@@ -22,8 +22,9 @@ from regrag.ingest.expand import (
     PROMPT_VERSION,
     build_prompt,
     fill_expansions,
-    load_expansions,
+    load_expansion_records,
     parse_queries,
+    record_to_dict,
     select_todo,
     write_expansions,
 )
@@ -102,7 +103,7 @@ def main() -> None:
         parser.error("--retry-delay 不可為負數")
 
     chunks = load_chunks(args.chunks)
-    existing = load_expansions(args.out) if args.out.exists() else {}
+    existing = load_expansion_records(args.out) if args.out.exists() else {}
     chunk_ids = {c.chunk_id for c in chunks}
     orphans = [cid for cid in existing if cid not in chunk_ids]
     if orphans:
@@ -124,7 +125,7 @@ def main() -> None:
     )
 
     if orphans and not todo:
-        rows = [(c.chunk_id, existing[c.chunk_id]) for c in chunks if c.chunk_id in existing]
+        rows = [record_to_dict(c, existing[c.chunk_id]) for c in chunks if c.chunk_id in existing]
         write_expansions(rows, args.out)
         written = len(rows)
     else:

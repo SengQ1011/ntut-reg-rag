@@ -13,7 +13,9 @@ from regrag.ingest import load_expansions as ingest_load_expansions
 from regrag.ingest.expand import (
     PROMPT_VERSION,
     build_prompt,
+    chunk_text_hash,
     fill_expansions,
+    load_expansion_records,
     load_expansions,
     parse_queries,
     select_todo,
@@ -467,6 +469,49 @@ def test_main_appends_meta_runs_across_executions(
     ]
 
 
+def test_select_todo_detects_stale_text_hash_and_prompt_version(tmp_path: Path) -> None:
+    chunks = _fake_chunks(3)
+    out = tmp_path / "expansions.jsonl"
+    write_expansions(
+        [
+            {
+                "chunk_id": chunks[0].chunk_id,
+                "queries": ["最新"],
+                "text_hash": chunk_text_hash(chunks[0]),
+                "prompt_version": PROMPT_VERSION,
+            },
+            {
+                "chunk_id": chunks[1].chunk_id,
+                "queries": ["條文已改"],
+                "text_hash": "oldhash",
+                "prompt_version": PROMPT_VERSION,
+            },
+            {
+                "chunk_id": chunks[2].chunk_id,
+                "queries": ["舊版prompt"],
+                "text_hash": chunk_text_hash(chunks[2]),
+                "prompt_version": "v0",
+            },
+        ],
+        out,
+    )
+    records = load_expansion_records(out)
+    assert _ids(select_todo(chunks, records)) == [chunks[1].chunk_id, chunks[2].chunk_id]
+
+    fill_expansions(chunks, records, [chunks[1]], lambda _: ["新問法"], out)
+    updated = load_expansion_records(out)
+    assert updated[chunks[1].chunk_id].text_hash == chunk_text_hash(chunks[1])
+    assert updated[chunks[1].chunk_id].prompt_version == PROMPT_VERSION
+
+
+def test_select_todo_treats_records_without_metadata_as_fresh(tmp_path: Path) -> None:
+    chunks = _fake_chunks(2)
+    out = write_expansions([(c.chunk_id, ["舊"]) for c in chunks], tmp_path / "expansions.jsonl")
+    records = load_expansion_records(out)
+    assert records[chunks[0].chunk_id].text_hash is None
+    assert select_todo(chunks, records) == []
+
+
 def test_main_rejects_orphans_without_prune(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -492,7 +537,15 @@ def test_main_prunes_orphans_when_requested(
     chunks_path = tmp_path / "chunks.jsonl"
     chunks_path.write_text("\n".join(c.model_dump_json() for c in chunks), encoding="utf-8")
     out = write_expansions(
-        [("fake-rules#art1", ["保留"]), ("fake-other#art9", ["孤兒"])],
+        [
+            {
+                "chunk_id": "fake-rules#art1",
+                "queries": ["保留"],
+                "text_hash": chunk_text_hash(chunks[0]),
+                "prompt_version": PROMPT_VERSION,
+            },
+            ("fake-other#art9", ["孤兒"]),
+        ],
         tmp_path / "expansions.jsonl",
     )
 

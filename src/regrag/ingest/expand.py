@@ -3,9 +3,11 @@
 本模組不呼叫 LLM（避免 pytest 連網或依賴外部服務）；實際呼叫寫在 scripts/gen_queries.py。
 """
 
+import hashlib
 import json
 import re
 from collections.abc import Callable, Iterable, Mapping, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 
 from regrag.schemas import Chunk
@@ -13,6 +15,21 @@ from regrag.schemas import Chunk
 PROMPT_VERSION = "v1"
 MIN_QUERIES = 3
 MAX_QUERIES = 5
+
+
+@dataclass(frozen=True)
+class ExpansionRecord:
+    """單條問法紀錄，附帶產生時的條文 hash 與 prompt 版本。"""
+
+    queries: list[str]
+    text_hash: str | None = None
+    prompt_version: str | None = None
+
+
+def chunk_text_hash(chunk: Chunk) -> str:
+    """計算條文本文的短 sha256，供檢查條文修訂後問法是否過期。"""
+    return hashlib.sha256(chunk.text.encode("utf-8")).hexdigest()[:16]
+
 
 _CODE_FENCE_RE = re.compile(r"^```(?:json)?\s*|\s*```$", re.IGNORECASE)
 
@@ -95,9 +112,14 @@ def write_expansions(
         if isinstance(rec, Mapping):
             chunk_id = str(rec["chunk_id"])
             queries = rec["queries"]
+            row: dict[str, object] = {"chunk_id": chunk_id, "queries": _require_str_list(queries)}
+            if rec.get("text_hash") is not None:
+                row["text_hash"] = str(rec["text_hash"])
+            if rec.get("prompt_version") is not None:
+                row["prompt_version"] = str(rec["prompt_version"])
         else:
             chunk_id, queries = rec
-        row = {"chunk_id": chunk_id, "queries": _require_str_list(queries)}
+            row = {"chunk_id": chunk_id, "queries": _require_str_list(queries)}
         lines.append(json.dumps(row, ensure_ascii=False))
     text = "\n".join(lines) + ("\n" if lines else "")
     # 固定輸出 LF，各平台產生的位元組才一致
@@ -106,10 +128,10 @@ def write_expansions(
     return out_path
 
 
-def load_expansions(path: str | Path) -> dict[str, list[str]]:
-    """讀取 expansions.jsonl，回傳 {chunk_id: queries}。檔案不存在時丟 FileNotFoundError。"""
+def load_expansion_records(path: str | Path) -> dict[str, ExpansionRecord]:
+    """讀取 expansions.jsonl，保留 text_hash 與 prompt_version 等中繼欄位。"""
     in_path = Path(path)
-    result: dict[str, list[str]] = {}
+    result: dict[str, ExpansionRecord] = {}
     for no, line in enumerate(in_path.read_text(encoding="utf-8-sig").splitlines(), start=1):
         if not line.strip():
             continue
@@ -125,36 +147,78 @@ def load_expansions(path: str | Path) -> dict[str, list[str]]:
         if cid in result:
             raise ValueError(f"{in_path}:{no} 重複的 chunk_id：{cid}")
         try:
-            result[cid] = _require_str_list(obj["queries"])
+            queries = _require_str_list(obj["queries"])
         except ValueError as exc:
             raise ValueError(f"{in_path}:{no} {exc}") from exc
+        th = obj.get("text_hash")
+        pv = obj.get("prompt_version")
+        result[cid] = ExpansionRecord(
+            queries=queries,
+            text_hash=th if isinstance(th, str) else None,
+            prompt_version=pv if isinstance(pv, str) else None,
+        )
     return result
+
+
+def load_expansions(path: str | Path) -> dict[str, list[str]]:
+    """讀取 expansions.jsonl，回傳 {chunk_id: queries}。檔案不存在時丟 FileNotFoundError。"""
+    return {cid: rec.queries for cid, rec in load_expansion_records(path).items()}
+
+
+def _is_fresh(chunk: Chunk, entry: list[str] | ExpansionRecord, prompt_version: str) -> bool:
+    """沒記錄的欄位（舊檔）視為相符，與 check_coverage 的判斷一致；有記錄才比對。"""
+    if not isinstance(entry, ExpansionRecord):
+        return True
+    if entry.text_hash is not None and entry.text_hash != chunk_text_hash(chunk):
+        return False
+    return entry.prompt_version is None or entry.prompt_version == prompt_version
 
 
 def select_todo(
     chunks: Sequence[Chunk],
-    existing: Mapping[str, list[str]],
+    existing: Mapping[str, list[str] | ExpansionRecord],
     *,
     limit: int = 0,
     resume: bool = True,
+    prompt_version: str = PROMPT_VERSION,
 ) -> list[Chunk]:
     """挑出本次要產生問法的條文。
 
-    resume 為 True 時略過 existing 已有的條文；limit 大於 0 時最多回傳 limit 條。
+    resume 為 True 時，僅略過 existing 中已有且 text_hash／prompt_version 皆相符的條文；
+    limit 大於 0 時最多回傳 limit 條。
     """
-    todo = [c for c in chunks if not (resume and c.chunk_id in existing)]
+    todo = [
+        c
+        for c in chunks
+        if not (
+            resume and c.chunk_id in existing and _is_fresh(c, existing[c.chunk_id], prompt_version)
+        )
+    ]
     return todo[:limit] if limit > 0 else todo
+
+
+def record_to_dict(chunk: Chunk, entry: list[str] | ExpansionRecord) -> dict[str, object]:
+    """將問法紀錄轉為可寫入 JSONL 的 dict。"""
+    if isinstance(entry, ExpansionRecord):
+        row: dict[str, object] = {"chunk_id": chunk.chunk_id, "queries": entry.queries}
+        if entry.text_hash is not None:
+            row["text_hash"] = entry.text_hash
+        if entry.prompt_version is not None:
+            row["prompt_version"] = entry.prompt_version
+        return row
+    return {"chunk_id": chunk.chunk_id, "queries": entry}
 
 
 def fill_expansions(
     chunks: Sequence[Chunk],
-    existing: Mapping[str, list[str]],
+    existing: Mapping[str, list[str] | ExpansionRecord],
     todo: Sequence[Chunk],
     generate: Callable[[Chunk], list[str]],
     path: str | Path,
     *,
     flush_every: int = 20,
     on_flush: Callable[[int], None] | None = None,
+    prompt_version: str = PROMPT_VERSION,
 ) -> int:
     """逐條產生問法並與 existing 合併寫檔，回傳寫出的行數。
 
@@ -173,16 +237,20 @@ def fill_expansions(
     if not todo:
         return sum(1 for c in chunks if c.chunk_id in existing)
 
-    results = dict(existing)
+    results: dict[str, list[str] | ExpansionRecord] = dict(existing)
 
     def flush() -> int:
-        rows = [(c.chunk_id, results[c.chunk_id]) for c in chunks if c.chunk_id in results]
+        rows = [record_to_dict(c, results[c.chunk_id]) for c in chunks if c.chunk_id in results]
         write_expansions(rows, path)
         return len(rows)
 
     try:
         for done, chunk in enumerate(todo, start=1):
-            results[chunk.chunk_id] = generate(chunk)
+            results[chunk.chunk_id] = ExpansionRecord(
+                queries=generate(chunk),
+                text_hash=chunk_text_hash(chunk),
+                prompt_version=prompt_version,
+            )
             if done % flush_every == 0 or done == len(todo):
                 flush()
                 if on_flush is not None:

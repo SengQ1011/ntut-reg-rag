@@ -58,6 +58,28 @@ def test_check_coverage_rejects_missing_and_unknown_ids():
     with pytest.raises(ValueError, match="不在 chunks 的問法 1 條"):
         run_ablation.check_coverage(chunks, {i: ["問"] for i in [*ids, "fake-none#art9"]})
 
+    fresh = {
+        c.chunk_id: run_ablation.ExpansionRecord(
+            queries=["問"],
+            text_hash=run_ablation.chunk_text_hash(c),
+            prompt_version=run_ablation.PROMPT_VERSION,
+        )
+        for c in chunks
+    }
+    run_ablation.check_coverage(chunks, fresh)
+    stale_hash = dict(fresh)
+    stale_hash[ids[0]] = run_ablation.ExpansionRecord(
+        queries=["問"], text_hash="bad", prompt_version=run_ablation.PROMPT_VERSION
+    )
+    with pytest.raises(ValueError, match="條文內容已變更 1 條"):
+        run_ablation.check_coverage(chunks, stale_hash)
+    stale_pv = dict(fresh)
+    stale_pv[ids[0]] = run_ablation.ExpansionRecord(
+        queries=["問"], text_hash=run_ablation.chunk_text_hash(chunks[0]), prompt_version="v0"
+    )
+    with pytest.raises(ValueError, match="prompt 版本不符 1 條"):
+        run_ablation.check_coverage(chunks, stale_pv)
+
 
 def test_compare_lists_improved_and_regressed():
     base = {
