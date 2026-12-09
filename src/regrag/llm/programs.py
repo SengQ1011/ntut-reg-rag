@@ -51,8 +51,6 @@ DOC_PROGRAMS: dict[str, frozenset[Program]] = {
     "ntut-delayed-major-declaration": _UNDERGRAD,  # 不分系學士班
     "ntut-chinese-placement-exam": _UNDERGRAD,
     "ntut-bilingual-learning-award": _UNDERGRAD,
-    "ntut-skilled-student-competition-subsidy": _UNDERGRAD,  # 技優管道只有日間部
-    "ntut-technical-talent-student-guidance": _UNDERGRAD,
     # 大學部與進修部四年制
     "ntut-military-service-flexible-study": _FOUR_YEAR,
     "ntut-english-placement-exam": _FOUR_YEAR,
@@ -64,6 +62,9 @@ DOC_PROGRAMS: dict[str, frozenset[Program]] = {
     "ntut-self-directed-learning-course": _FOUR_YEAR,
     "ntut-honor-student-award": _FOUR_YEAR,
     "ntut-math-placement-exam": _FOUR_YEAR,
+    # 技優保送／甄審沒限日間部；進修部有沒有這兩個管道未確認，先多標
+    "ntut-skilled-student-competition-subsidy": _FOUR_YEAR,
+    "ntut-technical-talent-student-guidance": _FOUR_YEAR,
     # 大學部、進修部四年制、五專部
     "ntut-english-graduation-threshold-from-110-2": _BEFORE_GRADUATE,
     "ntut-english-course-credit-transfer-until-113": _BEFORE_GRADUATE,
@@ -72,6 +73,10 @@ DOC_PROGRAMS: dict[str, frozenset[Program]] = {
     "ntut-early-graduation": _BEFORE_GRADUATE,
     # 進修部另有書卷獎辦法
     "ntut-academic-excellence-award": frozenset({"大學部", "五專部"}),
+    # 補助的升學活動只有日間部大學部和五專的招生
+    "ntut-admission-event-travel-subsidy": frozenset({"大學部", "五專部"}),
+    # 施行細則第 3 條限日間部大學部與研究所
+    "ntut-regional-study-abroad": frozenset({"大學部", "研究所"}),
     # 進修部（含碩專）另有選課辦法，五專部另有專科部選課辦法
     "ntut-course-selection": frozenset({"大學部", "研究所"}),
     "ntut-tuition-payment-refund": frozenset({"大學部", "研究所", "五專部"}),
@@ -91,14 +96,12 @@ DOC_PROGRAMS: dict[str, frozenset[Program]] = {
     # 全校通用
     "ntut-masters-prestudy": _ALL,
     "ntut-bachelor-to-phd-direct-admission": _ALL,
-    "ntut-admission-event-travel-subsidy": _ALL,
     "ntut-suspension-withdrawal": _ALL,
     "ntut-study-abroad-enrollment-status": _ALL,
     "ntut-overseas-joint-degree": _ALL,
     "ntut-student-id-card": _ALL,
     "ntut-credit-transfer": _ALL,
     "ntut-intercollegiate-course-selection": _ALL,
-    "ntut-regional-study-abroad": _ALL,
     "ntut-summer-session": _ALL,
     "ntut-online-digital-course-credit": _ALL,
     "ntut-academic-program": _ALL,

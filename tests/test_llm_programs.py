@@ -130,6 +130,10 @@ _BEFORE_GRADUATE = {"大學部", "進修部四年制", "五專部"}
         ("ntut-english-graduation-threshold-from-110-2", _BEFORE_GRADUATE),
         ("ntut-early-graduation", _BEFORE_GRADUATE),
         ("ntut-masters-prestudy", set(PROGRAMS)),  # 刻意不篩
+        ("ntut-admission-event-travel-subsidy", {"大學部", "五專部"}),
+        ("ntut-regional-study-abroad", {"大學部", "研究所"}),
+        ("ntut-skilled-student-competition-subsidy", {"大學部", "進修部四年制"}),
+        ("ntut-technical-talent-student-guidance", {"大學部", "進修部四年制"}),
     ],
 )
 def test_document_programs_follow_applicable_students(doc_id: str, programs: set[str]) -> None:
