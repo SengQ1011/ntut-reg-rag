@@ -1,7 +1,7 @@
 """法規有相關變動時，提醒重新確認 ③ 的手寫清單（CI 會跑）。
 
 清單是依某一版條文寫的。這裡把確認當時的狀態記在 reviewed_lists.json，之後下列情況會失敗：
-清單裡的 id 找不到、收錄或移除了法規、學則的請假休學章節有條文增刪或改字。
+清單裡的 id 找不到、收錄或移除了法規、學則的請假休學章節或被比照的條文有增刪或改字。
 只負責提醒，要不要改清單由人決定。
 
 用法：
@@ -17,7 +17,7 @@ from collections.abc import Iterable
 from pathlib import Path
 
 from regrag.ingest import load_chunks
-from regrag.llm.programs import DOC_PROGRAMS, GRADUATE_FOLLOWS
+from regrag.llm.programs import BORROWED, DOC_PROGRAMS, REFERRERS
 from regrag.llm.special_cases import CONDITIONAL_DOCS
 from regrag.schemas import Chunk
 
@@ -32,7 +32,7 @@ Snapshot = dict[str, dict[str, str]]
 _HINTS = {
     "docs": "是否只適用特定學制或特定身分？看 DOC_PROGRAMS（programs.py）、"
     "CONDITIONAL_DOCS（special_cases.py）",
-    "articles": "研究生是否比照？看 GRADUATE_FOLLOWS（programs.py）",
+    "articles": "研究生是否比照？看 BORROWED、REFERRERS（programs.py）",
 }
 
 
@@ -41,13 +41,16 @@ def listed_ids() -> dict[str, list[str]]:
     return {
         "DOC_PROGRAMS": sorted(DOC_PROGRAMS),
         "CONDITIONAL_DOCS": sorted(CONDITIONAL_DOCS),
-        "GRADUATE_FOLLOWS": sorted(GRADUATE_FOLLOWS),
+        "BORROWED": sorted(BORROWED),
+        "REFERRERS": sorted(REFERRERS),
     }
 
 
 def _is_watched(chunk: Chunk) -> bool:
-    """學則裡大學部和研究所的請假章節：比照的條文和它的依據都在這裡。"""
+    """學則裡大學部和研究所的請假章節，加上其他章節裡被比照的條文。"""
     chapter = chunk.chapter or ""
+    if chunk.chunk_id in BORROWED:
+        return True
     return (
         chunk.doc_id == REGULATIONS_DOC_ID
         and "請假" in chapter

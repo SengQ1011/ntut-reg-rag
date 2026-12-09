@@ -73,6 +73,14 @@ def test_snapshot_watches_only_leave_chapters_of_the_regulations(script: ModuleT
     assert sorted(snapshot["docs"]) == ["fake-other", "fake-xueze"]
 
 
+def test_snapshot_watches_borrowed_articles_outside_leave_chapters(
+    script: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(script, "BORROWED", {"fake-xueze#art1": frozenset({"研究所"})})
+
+    assert "fake-xueze#art1" in script.take_snapshot(BASE)["articles"]
+
+
 def test_unchanged_data_passes(script: ModuleType, tmp_path: Path) -> None:
     assert _run(script, tmp_path, BASE, "--update") == 0
 
@@ -151,10 +159,10 @@ def test_reviewed_file_is_readable_json(script: ModuleType, tmp_path: Path) -> N
     assert saved == script.take_snapshot(BASE)
 
 
-def test_listed_ids_covers_the_three_hand_written_lists() -> None:
+def test_listed_ids_covers_the_hand_written_lists() -> None:
     lists = _load().listed_ids()
 
-    assert sorted(lists) == ["CONDITIONAL_DOCS", "DOC_PROGRAMS", "GRADUATE_FOLLOWS"]
+    assert sorted(lists) == ["BORROWED", "CONDITIONAL_DOCS", "DOC_PROGRAMS", "REFERRERS"]
     assert all(lists.values())
 
 

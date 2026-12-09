@@ -41,7 +41,7 @@ STATIC_DIR = Path(__file__).parent / "static"
 REQUEST_ID_HEADER = "X-Request-ID"
 
 # (query, k, program, clarify, default_program)：/ask 不反問（回應一定是 Answer），/ask/stream 會
-StepsFn = Callable[[str, int, ProgramChoice | None, bool], Iterator[Step]]
+StepsFn = Callable[[str, int, ProgramChoice | None, bool, ProgramChoice | None], Iterator[Step]]
 
 
 class ClosingStreamingResponse(StreamingResponse):
@@ -152,6 +152,13 @@ def create_app(
             "k": req.k,
             "program": req.program,
             "default_program": req.default_program,
+            # 實際篩的學制當下就記：關鍵字表之後會改，事後重算不一定一樣
+            "programs": applied_programs(
+                req.query,
+                req.program,
+                req.default_program,
+                clarify=endpoint == "/ask/stream",  # /ask 不反問
+            ),
             "status": outcome.status,
             "duration_ms": round((time.perf_counter() - started) * 1000, 1),
         }

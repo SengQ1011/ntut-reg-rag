@@ -1,7 +1,8 @@
 """學制：學則依學制分篇，沒指定學制的題目容易拿到別的學制的條文。
 
 學則看篇名（chapter 是「第二篇 大學部 第一章 …」這種），其他辦法看 DOC_PROGRAMS。
-總則、學籍管理、附則和沒列出的辦法對各學制都適用，篩選時一律保留。
+總則、學籍管理、附則和標成全校通用的辦法，篩選時一律保留；
+被別篇「比照」的條文也留給該學制（BORROWED）。
 """
 
 import re
@@ -28,35 +29,109 @@ _PART_NAMES: dict[str, Program] = {
     "五專部": "五專部",
 }
 
+_ALL: frozenset[Program] = frozenset(PROGRAMS)
+_UNDERGRAD: frozenset[Program] = frozenset({"大學部"})
 _GRADUATE: frozenset[Program] = frozenset({"研究所", "碩士在職專班"})
 _FOUR_YEAR: frozenset[Program] = frozenset({"大學部", "進修部四年制"})
 _DAY_GRADUATE: frozenset[Program] = frozenset({"研究所"})
+# 大學部、五專部，加上進修部四年制的學優專班
+_BEFORE_GRADUATE: frozenset[Program] = _FOUR_YEAR | {"五專部"}
 
-# 只給部分學制的辦法（doc_id → 學制），依各辦法的適用對象；不確定的寧可多留。
-# 「碩士學位課程先修」「學士班逕修讀博士」刻意不列：是大學部學生申請的，但問法會帶
+# 每部法規適用的學制（doc_id → 學制），依各辦法的適用對象；全校通用的也要列，
+# 新收錄的法規沒列到時測試會失敗。某學制有自己的辦法但沒收錄時，不標給該學制，
+# 免得拿別的學制的規定回答。
+# 「碩士學位課程先修」「學士班逕修讀博士」刻意標全校：是大學部學生申請的，但問法會帶
 # 「碩士」「博士」而篩成研究所。
 DOC_PROGRAMS: dict[str, frozenset[Program]] = {
+    # 學則另依篇名篩選，這裡只管總則、學籍管理、附則
+    "ntut-academic-regulations": _ALL,
+    # 只給五專部
     "ntut-junior-college-course-selection": frozenset({"五專部"}),
-    "ntut-undergraduate-internship-course": frozenset({"大學部"}),
-    "ntut-delayed-major-declaration": _FOUR_YEAR,
+    # 只給大學部
+    "ntut-undergraduate-internship-course": _UNDERGRAD,
+    "ntut-delayed-major-declaration": _UNDERGRAD,  # 不分系學士班
+    "ntut-chinese-placement-exam": _UNDERGRAD,
+    "ntut-bilingual-learning-award": _UNDERGRAD,
+    # 大學部與進修部四年制
     "ntut-military-service-flexible-study": _FOUR_YEAR,
+    "ntut-english-placement-exam": _FOUR_YEAR,
+    "ntut-department-transfer": _FOUR_YEAR,
+    "ntut-minor": _FOUR_YEAR,
+    "ntut-double-major": _FOUR_YEAR,
+    "ntut-second-specialty": _FOUR_YEAR,
+    "ntut-interdisciplinary-capstone": _FOUR_YEAR,
+    "ntut-self-directed-learning-course": _FOUR_YEAR,
+    "ntut-honor-student-award": _FOUR_YEAR,
+    "ntut-math-placement-exam": _FOUR_YEAR,
+    # 技優保送／甄審沒限日間部；進修部有沒有這兩個管道未確認，先多標
+    "ntut-skilled-student-competition-subsidy": _FOUR_YEAR,
+    "ntut-technical-talent-student-guidance": _FOUR_YEAR,
+    # 大學部、進修部四年制、五專部
+    "ntut-english-graduation-threshold-from-110-2": _BEFORE_GRADUATE,
+    "ntut-english-course-credit-transfer-until-113": _BEFORE_GRADUATE,
+    "ntut-english-course-exemption-from-114": _BEFORE_GRADUATE,
+    "ntut-international-student-english-credit-transfer": _BEFORE_GRADUATE,
+    "ntut-early-graduation": _BEFORE_GRADUATE,
+    # 進修部另有書卷獎辦法
+    "ntut-academic-excellence-award": frozenset({"大學部", "五專部"}),
+    # 補助的升學活動只有日間部大學部和五專的招生
+    "ntut-admission-event-travel-subsidy": frozenset({"大學部", "五專部"}),
+    # 施行細則第 3 條限日間部大學部與研究所
+    "ntut-regional-study-abroad": frozenset({"大學部", "研究所"}),
+    # 進修部（含碩專）另有選課辦法，五專部另有專科部選課辦法
+    "ntut-course-selection": frozenset({"大學部", "研究所"}),
+    "ntut-tuition-payment-refund": frozenset({"大學部", "研究所", "五專部"}),
+    "ntut-cross-division-course-selection": _ALL - {"五專部"},
+    # 只給日間部研究生
     "ntut-graduate-internship-research-course": _DAY_GRADUATE,
     "ntut-graduate-english-graduation-threshold": _DAY_GRADUATE,
     "ntut-doctoral-degree-examination": _DAY_GRADUATE,
     "ntut-doctoral-candidacy-qualification": _DAY_GRADUATE,
+    # 研究所與碩士在職專班
     "ntut-master-to-phd-direct-admission": _GRADUATE,
     "ntut-masters-degree-examination": _GRADUATE,
     "ntut-thesis-advisor-student-guidelines": _GRADUATE,
     "ntut-thesis-academic-ethics-violation": _GRADUATE,
     "ntut-graduate-research-ethics-education": _GRADUATE,
     "ntut-graduate-research-achievement-award": _GRADUATE,
+    # 全校通用
+    "ntut-masters-prestudy": _ALL,
+    "ntut-bachelor-to-phd-direct-admission": _ALL,
+    "ntut-suspension-withdrawal": _ALL,
+    "ntut-study-abroad-enrollment-status": _ALL,
+    "ntut-overseas-joint-degree": _ALL,
+    "ntut-student-id-card": _ALL,
+    "ntut-credit-transfer": _ALL,
+    "ntut-intercollegiate-course-selection": _ALL,
+    "ntut-summer-session": _ALL,
+    "ntut-online-digital-course-credit": _ALL,
+    "ntut-academic-program": _ALL,
+    "ntut-semester-grade-submission-correction": _ALL,
+    "ntut-examination-rules": _ALL,
+    "ntut-cheating-disciplinary-notes": _ALL,
+    "ntut-graduation-leaving-procedures": _ALL,
+    "ntut-english-threshold-campus-test": _ALL,
+    "ntut-graduation-qualification-review": _ALL,
+    "ntut-foreign-language-certificate-award": _ALL,
+    "ntut-emi-teaching-assistant-award": _ALL,
+    "ntut-distance-learning": _ALL,
+    "ntut-disaster-affected-student-protection": _ALL,
+    "ntut-degree-title-conferral": _ALL,
+    "ntut-certificate-fees": _ALL,
 }
 
-# 學則第七十、八十四條：研究生的請假、休學、復學及違規處置比照本學則有關條文辦理。
-# 實際內容在大學部篇第四章，退學另有規定（第七十一、八十五條）所以不含。
-GRADUATE_FOLLOWS: frozenset[str] = frozenset(
-    f"ntut-academic-regulations#art{n}" for n in (35, 37, 40, 41, 42)
-)
+# 學則某篇寫「比照」別篇辦理的條文（chunk_id → 另外適用的學制），不放行就只剩「比照」那句。
+# 第 70、84 條：研究生請假、休學、復學、違犯校規比照有關條文。退學研究生有自己的條文，不列。
+BORROWED: dict[str, frozenset[Program]] = {
+    f"ntut-academic-regulations#art{number}": _GRADUATE
+    for number in ("28", "32", "35", "37", "40", "41", "42")
+}
+
+# 寫著「比照」的條文 → 它適用的學制；模型要看到它，才知道為什麼別篇的條文適用
+REFERRERS: dict[str, Program] = {
+    "ntut-academic-regulations#art70": "研究所",
+    "ntut-academic-regulations#art84": "碩士在職專班",
+}
 
 # 問題裡的說法 → 可能的學制。長的先比對，比對到的字不再給短的用
 _KEYWORDS: dict[str, frozenset[Program]] = {
@@ -129,15 +204,44 @@ def _applies_to(chunk: Chunk, programs: frozenset[Program]) -> bool:
     """這條對選的學制適不適用；沒標學制的條文都適用。"""
     program = program_of(chunk)
     limited = frozenset({program}) if program else DOC_PROGRAMS.get(chunk.doc_id)
-    if limited is not None and chunk.chunk_id in GRADUATE_FOLLOWS:
-        limited = limited | _GRADUATE
-    return limited is None or bool(limited & programs)
+    if limited is None:
+        return True
+    return bool((limited | BORROWED.get(chunk.chunk_id, frozenset())) & programs)
 
 
 def keep_programs(result: RetrievalResult, programs: frozenset[Program], k: int) -> RetrievalResult:
     """去掉只給其他學制的條文，取前 k 條並重新編 rank。不分學制的條文都保留。"""
     kept = [hit for hit in result.hits if _applies_to(hit.chunk, programs)][:k]
     hits = [hit.model_copy(update={"rank": rank}) for rank, hit in enumerate(kept, start=1)]
+    return result.model_copy(update={"hits": hits})
+
+
+def borrows(programs: frozenset[Program]) -> bool:
+    """這些學制有沒有條文要比照別篇。"""
+    return bool(programs & frozenset(REFERRERS.values()))
+
+
+def add_borrowed(
+    pool: RetrievalResult, plain: RetrievalResult, programs: frozenset[Program], k: int
+) -> RetrievalResult:
+    """照學制篩完取前 k 條，再補上被比照的條文。
+
+    pool 是實際檢索的結果，plain 是用原問題檢索的結果（沒加學制名稱時兩者相同）。
+    被比照的條文原文沒有學制名稱，加了名稱常排不進前 k，所以看 plain。
+    plain 的前 k 條有被比照的條文時，「比照」那條和它們排到最前面，擠掉最後幾條。
+    順序不能反過來：排在後面時，模型常照著內容回答，citations 卻填成別條。
+    """
+    result = keep_programs(pool, programs, k)
+    top = keep_programs(plain, programs, k).hits
+    borrowed = [h for h in top if BORROWED.get(h.chunk_id, frozenset()) & programs]
+    if not borrowed:
+        return result
+    found = {h.chunk_id: h for h in [*plain.hits, *pool.hits]}
+    referrers = [h for key, h in found.items() if REFERRERS.get(key) in programs]
+    needed = [*referrers, *borrowed][:k]
+    needed_ids = {h.chunk_id for h in needed}
+    others = [h for h in result.hits if h.chunk_id not in needed_ids][: k - len(needed)]
+    hits = [h.model_copy(update={"rank": r}) for r, h in enumerate([*needed, *others], start=1)]
     return result.model_copy(update={"hits": hits})
 
 
@@ -197,7 +301,12 @@ def applied_programs(
     query: str,
     program: ProgramChoice | None = None,
     default_program: ProgramChoice | None = None,
+    *,
+    clarify: bool = True,
 ) -> list[Program]:
-    """網頁問答這題會篩成哪些學制，給畫面標示用；空的代表不篩（或要先問）。"""
-    plan = plan_for(query, program, True, default_program)
+    """這題會篩成哪些學制，給畫面標示和 log 用；空的代表不篩（或要先問）。
+
+    clarify 要和實際回答時傳給 answer_steps 的一樣，兩者篩的學制可能不同。
+    """
+    plan = plan_for(query, program, clarify, default_program)
     return ordered(plan.filter or frozenset())

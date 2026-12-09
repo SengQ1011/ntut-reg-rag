@@ -252,3 +252,40 @@ def test_filtered_answer_tells_llm_the_program(patch, mixed, monkeypatch: pytest
 
     assert "## 提問者的學制\n大學部\n" in llm_spy.prompts[0]
     assert last.query == mixed.query  # 學制不混進問題本身
+
+
+@pytest.mark.parametrize(("program", "referrer"), [("研究所", "art70"), ("碩士在職專班", "art84")])
+@pytest.mark.parametrize("query", ["最多可以休學幾年？", "研究生最多可以休學幾年？"])
+def test_graduate_gets_borrowed_article_with_the_one_referring_to_it(
+    fake_chunks,
+    make_retrieval,
+    monkeypatch: pytest.MonkeyPatch,
+    query: str,
+    program: str,
+    referrer: str,
+):
+    """被比照的大學部條文要連同「比照」那條排在前面。
+
+    「研究生」這種模糊說法會加學制名稱再檢索，被比照的條文可能排不進前 k，要用原問題找回來。
+    """
+
+    def chunk(name: str, chapter: str):
+        chunk_id = f"ntut-academic-regulations#{name}"
+        return fake_chunks[0].model_copy(update={"chunk_id": chunk_id, "chapter": chapter})
+
+    part = GRAD if program == "研究所" else "第五篇 進修部研究所碩士在職專班"
+    own = [chunk(name, part) for name in ("own1", "own2")]
+    leave = chunk("art37", UNDERGRAD)
+    refers = chunk(referrer, part)
+    results = {
+        f"{program} {query}": make_retrieval(query, [*own, refers, leave]),
+        query: make_retrieval(query, [leave, *own, refers]),
+    }
+    monkeypatch.setattr(retrieval_module, "search", lambda q, k=10: results[q])
+    monkeypatch.setattr(backends, "make_client", lambda backend: FakeLLM())
+
+    first, _ = llm.answer_steps(query, k=3, program=program)
+
+    expected = [refers.chunk_id, leave.chunk_id, own[0].chunk_id]
+    assert [h.chunk.chunk_id for h in first.hits] == expected
+    assert [h.rank for h in first.hits] == [1, 2, 3]
