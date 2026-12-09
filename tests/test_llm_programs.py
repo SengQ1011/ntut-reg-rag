@@ -221,3 +221,11 @@ def test_applied_programs_lists_the_filter() -> None:
     assert applied_programs("研究生學分？", default_program="研究所") == ["研究所"]
     assert applied_programs("最多修幾學分？") == []
     assert applied_programs("研究生學分？", default_program="大學部") == []  # 要先問
+
+
+def test_applied_programs_follows_clarify() -> None:
+    assert applied_programs("研究生學分？", default_program="大學部", clarify=False) == [
+        "研究所",
+        "碩士在職專班",
+    ]
+    assert applied_programs("五專部學分？", clarify=False) == []

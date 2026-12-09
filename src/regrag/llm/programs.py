@@ -256,7 +256,12 @@ def applied_programs(
     query: str,
     program: ProgramChoice | None = None,
     default_program: ProgramChoice | None = None,
+    *,
+    clarify: bool = True,
 ) -> list[Program]:
-    """網頁問答這題會篩成哪些學制，給畫面標示用；空的代表不篩（或要先問）。"""
-    plan = plan_for(query, program, True, default_program)
+    """這題會篩成哪些學制，給畫面標示和 log 用；空的代表不篩（或要先問）。
+
+    clarify 要和實際回答時傳給 answer_steps 的一樣，兩者篩的學制可能不同。
+    """
+    plan = plan_for(query, program, clarify, default_program)
     return ordered(plan.filter or frozenset())

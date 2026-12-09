@@ -212,3 +212,23 @@ def test_ask_never_clarifies_but_passes_program(
 
     assert resp.status_code == 200
     assert steps.programs == [("五專部", False)]
+
+
+@pytest.mark.parametrize(
+    ("body", "programs"),
+    [
+        ({"query": "學分", "default_program": "五專部"}, ["五專部"]),
+        ({"query": "學分"}, []),
+        # /ask 不反問：說法模糊又對不上記住的學制時，照問題寫的篩
+        ({"query": "研究生學分", "default_program": "大學部"}, ["研究所", "碩士在職專班"]),
+        # 沒帶任何學制時和 answer() 一樣不篩，即使問題寫了學制
+        ({"query": "五專部學分"}, []),
+    ],
+)
+def test_ask_logs_applied_programs(
+    make_steps: MakeSteps, make_client: MakeClient, read_log, body: dict, programs: list[str]
+) -> None:
+    make_client(make_steps()).post("/ask", json=body)
+
+    (record,) = read_log()
+    assert record["programs"] == programs
