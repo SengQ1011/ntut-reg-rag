@@ -31,6 +31,8 @@ _PART_NAMES: dict[str, Program] = {
 _GRADUATE: frozenset[Program] = frozenset({"研究所", "碩士在職專班"})
 _FOUR_YEAR: frozenset[Program] = frozenset({"大學部", "進修部四年制"})
 _DAY_GRADUATE: frozenset[Program] = frozenset({"研究所"})
+# 大學部、五專部，加上進修部四年制的學優專班
+_BEFORE_GRADUATE: frozenset[Program] = _FOUR_YEAR | {"五專部"}
 
 # 只給部分學制的辦法（doc_id → 學制），依各辦法的適用對象；不確定的寧可多留。
 # 「碩士學位課程先修」「學士班逕修讀博士」刻意不列：是大學部學生申請的，但問法會帶
@@ -40,7 +42,13 @@ DOC_PROGRAMS: dict[str, frozenset[Program]] = {
     "ntut-undergraduate-internship-course": frozenset({"大學部"}),
     "ntut-delayed-major-declaration": _FOUR_YEAR,
     "ntut-military-service-flexible-study": _FOUR_YEAR,
-    "ntut-graduate-internship-research-course": _DAY_GRADUATE,
+    "ntut-english-placement-exam": _FOUR_YEAR,
+    "ntut-english-graduation-threshold-from-110-2": _BEFORE_GRADUATE,
+    "ntut-english-course-credit-transfer-until-113": _BEFORE_GRADUATE,
+    "ntut-english-course-exemption-from-114": _BEFORE_GRADUATE,
+    "ntut-international-student-english-credit-transfer": _BEFORE_GRADUATE,
+    "ntut-early-graduation": _BEFORE_GRADUATE,
+    "ntut-graduate-internship-research-course": _GRADUATE,
     "ntut-graduate-english-graduation-threshold": _DAY_GRADUATE,
     "ntut-doctoral-degree-examination": _DAY_GRADUATE,
     "ntut-doctoral-candidacy-qualification": _DAY_GRADUATE,

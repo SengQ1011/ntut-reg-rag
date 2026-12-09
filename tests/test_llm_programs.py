@@ -111,6 +111,26 @@ def test_keep_programs_also_filters_documents_for_other_programs(
     assert program_of(grad_rule) is None
 
 
+_BEFORE_GRADUATE = {"大學部", "進修部四年制", "五專部"}
+
+
+@pytest.mark.parametrize(
+    ("doc_id", "programs"),
+    [
+        # 條文只寫「研究所」，沒限日間部
+        ("ntut-graduate-internship-research-course", {"研究所", "碩士在職專班"}),
+        ("ntut-english-graduation-threshold-from-110-2", _BEFORE_GRADUATE),
+        ("ntut-english-course-credit-transfer-until-113", _BEFORE_GRADUATE),
+        ("ntut-english-course-exemption-from-114", _BEFORE_GRADUATE),
+        ("ntut-international-student-english-credit-transfer", _BEFORE_GRADUATE),
+        ("ntut-english-placement-exam", {"大學部", "進修部四年制"}),
+        ("ntut-early-graduation", _BEFORE_GRADUATE),
+    ],
+)
+def test_document_programs_follow_applicable_students(doc_id: str, programs: set[str]) -> None:
+    assert programs_module.DOC_PROGRAMS.get(doc_id) == programs
+
+
 def test_needs_clarification_when_two_programs_in_hits(
     fake_chunks: list[Chunk], make_retrieval
 ) -> None:
