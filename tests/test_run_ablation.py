@@ -32,7 +32,7 @@ def test_uses_evaluation_load_queries():
 
 
 def test_main_writes_runs_that_evaluation_can_read(tmp_path):
-    """② 寫出的 run 檔 ④ 讀得回來，而且內容是同一組排名。"""
+    """寫出的 run 檔讀得回來，而且內容是同一組排名。"""
     run_ablation.main(_args(tmp_path))
     for name in presets.ABLATION_NAMES:
         run = load_run(tmp_path / f"{name}.trec")
@@ -99,6 +99,7 @@ def test_bm25f_cv_flag_outputs_cv_and_full_rows(tmp_path, capsys):
     assert "bm25f-cv picks:" in out
     assert "bm25f-exp-cv" in out
     assert "bm25f-exp-full" in out
+    assert "樣本內，僅供對照" in out
     assert "dev-001" in load_run(tmp_path / "bm25f-exp-cv.trec")
     assert "dev-001" in load_run(tmp_path / "bm25f-exp-full.trec")
 

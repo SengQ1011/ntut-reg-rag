@@ -153,10 +153,21 @@ def fill_expansions(
 ) -> int:
     """逐條產生問法並與 existing 合併寫檔，回傳寫出的行數。
 
-    輸出依 chunks 的順序，不在 chunks 內的舊紀錄不寫出。
+    輸出依 chunks 的順序；todo 為空時不寫檔。
+    existing 含不在 chunks 內的 chunk_id 時丟出 ValueError，避免誤覆寫不同資料集的檔案。
     每 flush_every 條寫一次檔並以已完成數呼叫 on_flush。
     generate 丟出例外或被中斷時，先寫出已完成的部分再往外丟。
     """
+    chunk_ids = {c.chunk_id for c in chunks}
+    extra = [cid for cid in existing if cid not in chunk_ids]
+    if extra:
+        raise ValueError(
+            f"existing 有 {len(extra)} 筆不在 chunks 裡（例如 {extra[0]}），"
+            "請檢查 --chunks 與 --out 是否配對"
+        )
+    if not todo:
+        return sum(1 for c in chunks if c.chunk_id in existing)
+
     results = dict(existing)
 
     def flush() -> int:

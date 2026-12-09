@@ -66,7 +66,8 @@ def report(results: Mapping[str, PerQuery]) -> str:
         means = mean_scores(per_query, metrics=ABLATION_METRICS)
         zero5 = sum(1 for s in per_query.values() if s["recall@5"] == 0.0)
         vals = [f"{means[m]:9.4f}" for m in ABLATION_METRICS] + [f"{zero5:9d}"]
-        lines.append(name.ljust(16) + " ".join(vals))
+        note = "  （樣本內，僅供對照）" if name == "bm25f-exp-full" else ""
+        lines.append(name.ljust(16) + " ".join(vals) + note)
     for name, per_query in results.items():
         if name == BASELINE:
             continue

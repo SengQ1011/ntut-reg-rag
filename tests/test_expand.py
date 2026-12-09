@@ -196,6 +196,23 @@ def test_fill_expansions_keeps_cached_entries_outside_todo(tmp_path: Path) -> No
     assert list(load_expansions(out)) == _ids(chunks)
 
 
+def test_fill_expansions_skips_write_when_todo_is_empty(tmp_path: Path) -> None:
+    chunks = _fake_chunks(2)
+    out = tmp_path / "expansions.jsonl"
+    existing = {c.chunk_id: ["舊"] for c in chunks}
+    written = fill_expansions(chunks, existing, [], lambda _: ["新"], out)
+    assert written == 2
+    assert not out.exists()
+
+
+def test_fill_expansions_rejects_existing_ids_outside_chunks(tmp_path: Path) -> None:
+    chunks = _fake_chunks(2)
+    out = write_expansions([("fake-other#art1", ["保留"])], tmp_path / "expansions.jsonl")
+    with pytest.raises(ValueError, match="不在 chunks 裡"):
+        fill_expansions(chunks, {"fake-other#art1": ["保留"]}, chunks, lambda _: ["新"], out)
+    assert load_expansions(out) == {"fake-other#art1": ["保留"]}
+
+
 @pytest.mark.parametrize("error", [RuntimeError, KeyboardInterrupt])
 def test_fill_expansions_saves_progress_on_failure(
     tmp_path: Path, error: type[BaseException]
@@ -340,3 +357,49 @@ def test_main_with_limit_keeps_existing_file(
         "generated": 1,
         "total": 3,
     }
+
+
+def test_main_rejects_orphans_without_prune(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    chunks = _fake_chunks(1)
+    chunks_path = tmp_path / "chunks.jsonl"
+    chunks_path.write_text("\n".join(c.model_dump_json() for c in chunks), encoding="utf-8")
+    out = write_expansions([("fake-other#art1", ["保留"])], tmp_path / "expansions.jsonl")
+
+    script = _load_script()
+    monkeypatch.setattr(
+        "sys.argv", ["gen_queries.py", "--chunks", str(chunks_path), "--out", str(out)]
+    )
+    with pytest.raises(SystemExit):
+        script.main()
+    assert "--prune" in capsys.readouterr().err
+    assert load_expansions(out) == {"fake-other#art1": ["保留"]}
+
+
+def test_main_prunes_orphans_when_requested(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    chunks = _fake_chunks(1)
+    chunks_path = tmp_path / "chunks.jsonl"
+    chunks_path.write_text("\n".join(c.model_dump_json() for c in chunks), encoding="utf-8")
+    out = write_expansions(
+        [("fake-rules#art1", ["保留"]), ("fake-other#art9", ["孤兒"])],
+        tmp_path / "expansions.jsonl",
+    )
+
+    class FakeClient:
+        model = "fake"
+
+        def complete(self, prompt: str) -> str:
+            raise AssertionError("不應呼叫 LLM")
+
+    script = _load_script()
+    monkeypatch.setattr(script, "make_client", lambda _: FakeClient())
+    monkeypatch.setattr(
+        "sys.argv",
+        ["gen_queries.py", "--chunks", str(chunks_path), "--out", str(out), "--prune"],
+    )
+    script.main()
+    assert "移除 1 筆" in capsys.readouterr().err
+    assert load_expansions(out) == {"fake-rules#art1": ["保留"]}

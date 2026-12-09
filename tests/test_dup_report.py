@@ -226,7 +226,7 @@ def test_multi_labels_lists_queries_labeling_two_or_more_in_a_group() -> None:
 
 def test_render_report_with_qrels_lists_both_sections() -> None:
     report = render_report(_identical_chunks(), qrels=QRELS, qrels_source="`dev.qrels`")
-    reminder = report.split("## 給 ② 的提醒")[1].split("## ")[0]
+    reminder = report.split("## 去重與同文折疊提醒")[1].split("## ")[0]
     assert "- fake-q2：標了" in reminder
     assert "加上 `--qrels` 重跑" not in report
     assert "## qrels 部分標註（`dev.qrels`）" in report

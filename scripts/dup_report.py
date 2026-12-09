@@ -1,4 +1,4 @@
-"""統計條文之間的重複內容，輸出 Markdown 報告給 ② 評估去重、給 ④ 檢查 qrels。
+"""統計條文之間的重複內容，輸出 Markdown 報告供評估去重與檢查 qrels。
 
 用法（在 repo 根目錄執行）：
   uv run python scripts/dup_report.py
@@ -6,8 +6,8 @@
 
 報告預設寫到 .cache/dup-report.md（不進 git），開頭記錄日期與 chunks.jsonl 的 sha256。
 chunks.jsonl 或 qrels 改版後重跑，和舊報告比對總數與「qrels 部分標註」一節。
-加 --qrels 時另列兩份清單：同組標了兩條以上的題目（給 ② 評估同文折疊），
-以及只標部分的題目（給 ④ 檢查）。後者只是候選：題目指定學制時，只標其中一條是正確的。
+加 --qrels 時另列兩份清單：同組標了兩條以上的題目（供評估同文折疊），
+以及只標部分的題目（供檢查是否漏標）。後者只是候選：部分標註的題目都應該檢查。
 
 只讀 chunks，不刪改資料。比對前去掉所有空白，PDF 排版換行不影響結果。
 """
@@ -151,7 +151,7 @@ def _labeled(groups: list[list[str]], qrels: Qrels) -> list[tuple[str, list[str]
 
 
 def partial_labels(groups: list[list[str]], qrels: Qrels) -> list[str]:
-    """列出只標到相同條文組其中幾條的題目，供 ④ 判斷是否漏標。"""
+    """列出只標到相同條文組其中幾條的題目，供判斷是否漏標。"""
     return [
         f"- {qid}：標了 {', '.join(labeled)}，沒標 {', '.join(missing)}"
         for qid, labeled, missing in _labeled(groups, qrels)
@@ -201,14 +201,14 @@ def render_report(
         f"- 含「另訂之」「另定之」條文：{len(delegating)} 條"
         f"（只比對「另訂」「另定」時 {len(loose)} 條）",
         "",
-        "## 給 ② 的提醒",
+        "## 去重與同文折疊提醒",
         "",
     ]
     groups = identical_groups(chunks, pairs) if qrels is not None else []
     if qrels is None:
         lines.append(
             "- 加上 `--qrels` 重跑，才會列出把多條相同條文都標為相關的題目。"
-            "② 評估去重或同文折疊時要看這些題目。"
+            "評估去重或同文折疊時要看這些題目。"
         )
     else:
         lines.append("同一組相同條文標了兩條以上的題目。同文折疊會讓這些題目的 Recall 下降：")

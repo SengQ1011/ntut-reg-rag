@@ -216,3 +216,13 @@ def test_evaluate_supports_extended_recall_and_mrr_cutoffs():
         evaluate({"fake-q1": ranking}, qrels, metrics=("bad_metric",))
     with pytest.raises(ValueError, match="不支援的指標"):
         evaluate({"fake-q1": ranking}, qrels, metrics=("mrr@0",))
+
+
+def test_evaluate_supports_arbitrary_ndcg_cutoff():
+    ranking = ["fake-a#art1", "fake-a#art2", "fake-a#art3"]
+    qrels = {"fake-q1": {"fake-a#art2": 2}}
+    s = evaluate({"fake-q1": ranking}, qrels, metrics=("ndcg@1", "ndcg@2"))["fake-q1"]
+    assert s["ndcg@1"] == 0.0
+    assert s["ndcg@2"] == pytest.approx(0.630930, abs=1e-6)
+    with pytest.raises(ValueError, match="不支援的指標"):
+        evaluate({"fake-q1": ranking}, qrels, metrics=("ndcg@0",))
