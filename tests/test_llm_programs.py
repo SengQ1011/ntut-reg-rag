@@ -1,7 +1,10 @@
 """regrag.llm.programs：學制判斷、篩選與要不要反問。"""
 
+from pathlib import Path
+
 import pytest
 
+from regrag.ingest import load_chunks
 from regrag.llm import programs as programs_module
 from regrag.llm.programs import (
     ALL_PROGRAMS,
@@ -15,6 +18,8 @@ from regrag.llm.programs import (
     programs_in_query,
 )
 from regrag.schemas import Chunk
+
+CHUNKS_PATH = Path(__file__).parent.parent / "data" / "chunks.jsonl"
 
 # 照學則原文：篇號後可能有多個空白，碩專的篇名是「進修部研究所碩士在職專班」
 CHAPTERS = {
@@ -117,18 +122,26 @@ _BEFORE_GRADUATE = {"大學部", "進修部四年制", "五專部"}
 @pytest.mark.parametrize(
     ("doc_id", "programs"),
     [
-        # 條文只寫「研究所」，沒限日間部
-        ("ntut-graduate-internship-research-course", {"研究所", "碩士在職專班"}),
+        # 第 7 點限日間部全時就讀研究生
+        ("ntut-graduate-internship-research-course", {"研究所"}),
+        # 進修部（含碩專）、五專部各有自己的選課辦法
+        ("ntut-course-selection", {"大學部", "研究所"}),
+        ("ntut-delayed-major-declaration", {"大學部"}),
         ("ntut-english-graduation-threshold-from-110-2", _BEFORE_GRADUATE),
-        ("ntut-english-course-credit-transfer-until-113", _BEFORE_GRADUATE),
-        ("ntut-english-course-exemption-from-114", _BEFORE_GRADUATE),
-        ("ntut-international-student-english-credit-transfer", _BEFORE_GRADUATE),
-        ("ntut-english-placement-exam", {"大學部", "進修部四年制"}),
         ("ntut-early-graduation", _BEFORE_GRADUATE),
+        ("ntut-masters-prestudy", set(PROGRAMS)),  # 刻意不篩
     ],
 )
 def test_document_programs_follow_applicable_students(doc_id: str, programs: set[str]) -> None:
     assert programs_module.DOC_PROGRAMS.get(doc_id) == programs
+
+
+def test_every_collected_regulation_has_programs() -> None:
+    # 讀真資料：新收錄的法規要決定適用學制，全校通用也要寫出來
+    doc_ids = {chunk.doc_id for chunk in load_chunks(CHUNKS_PATH)}
+
+    assert sorted(doc_ids - programs_module.DOC_PROGRAMS.keys()) == []
+    assert sorted(programs_module.DOC_PROGRAMS.keys() - doc_ids) == []
 
 
 def test_needs_clarification_when_two_programs_in_hits(

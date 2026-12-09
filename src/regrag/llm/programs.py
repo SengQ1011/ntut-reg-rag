@@ -1,7 +1,7 @@
 """學制：學則依學制分篇，沒指定學制的題目容易拿到別的學制的條文。
 
 學則看篇名（chapter 是「第二篇 大學部 第一章 …」這種），其他辦法看 DOC_PROGRAMS。
-總則、學籍管理、附則和沒列出的辦法對各學制都適用，篩選時一律保留。
+總則、學籍管理、附則和標成全校通用的辦法，篩選時一律保留。
 """
 
 import re
@@ -28,36 +28,92 @@ _PART_NAMES: dict[str, Program] = {
     "五專部": "五專部",
 }
 
+_ALL: frozenset[Program] = frozenset(PROGRAMS)
+_UNDERGRAD: frozenset[Program] = frozenset({"大學部"})
 _GRADUATE: frozenset[Program] = frozenset({"研究所", "碩士在職專班"})
 _FOUR_YEAR: frozenset[Program] = frozenset({"大學部", "進修部四年制"})
 _DAY_GRADUATE: frozenset[Program] = frozenset({"研究所"})
 # 大學部、五專部，加上進修部四年制的學優專班
 _BEFORE_GRADUATE: frozenset[Program] = _FOUR_YEAR | {"五專部"}
 
-# 只給部分學制的辦法（doc_id → 學制），依各辦法的適用對象；不確定的寧可多留。
-# 「碩士學位課程先修」「學士班逕修讀博士」刻意不列：是大學部學生申請的，但問法會帶
+# 每部法規適用的學制（doc_id → 學制），依各辦法的適用對象；全校通用的也要列，
+# 新收錄的法規沒列到時測試會失敗。某學制有自己的辦法但沒收錄時，不標給該學制，
+# 免得拿別的學制的規定回答。
+# 「碩士學位課程先修」「學士班逕修讀博士」刻意標全校：是大學部學生申請的，但問法會帶
 # 「碩士」「博士」而篩成研究所。
 DOC_PROGRAMS: dict[str, frozenset[Program]] = {
+    # 學則另依篇名篩選，這裡只管總則、學籍管理、附則
+    "ntut-academic-regulations": _ALL,
+    # 只給五專部
     "ntut-junior-college-course-selection": frozenset({"五專部"}),
-    "ntut-undergraduate-internship-course": frozenset({"大學部"}),
-    "ntut-delayed-major-declaration": _FOUR_YEAR,
+    # 只給大學部
+    "ntut-undergraduate-internship-course": _UNDERGRAD,
+    "ntut-delayed-major-declaration": _UNDERGRAD,  # 不分系學士班
+    "ntut-chinese-placement-exam": _UNDERGRAD,
+    "ntut-bilingual-learning-award": _UNDERGRAD,
+    "ntut-skilled-student-competition-subsidy": _UNDERGRAD,  # 技優管道只有日間部
+    "ntut-technical-talent-student-guidance": _UNDERGRAD,
+    # 大學部與進修部四年制
     "ntut-military-service-flexible-study": _FOUR_YEAR,
     "ntut-english-placement-exam": _FOUR_YEAR,
+    "ntut-department-transfer": _FOUR_YEAR,
+    "ntut-minor": _FOUR_YEAR,
+    "ntut-double-major": _FOUR_YEAR,
+    "ntut-second-specialty": _FOUR_YEAR,
+    "ntut-interdisciplinary-capstone": _FOUR_YEAR,
+    "ntut-self-directed-learning-course": _FOUR_YEAR,
+    "ntut-honor-student-award": _FOUR_YEAR,
+    "ntut-math-placement-exam": _FOUR_YEAR,
+    # 大學部、進修部四年制、五專部
     "ntut-english-graduation-threshold-from-110-2": _BEFORE_GRADUATE,
     "ntut-english-course-credit-transfer-until-113": _BEFORE_GRADUATE,
     "ntut-english-course-exemption-from-114": _BEFORE_GRADUATE,
     "ntut-international-student-english-credit-transfer": _BEFORE_GRADUATE,
     "ntut-early-graduation": _BEFORE_GRADUATE,
-    "ntut-graduate-internship-research-course": _GRADUATE,
+    # 進修部另有書卷獎辦法
+    "ntut-academic-excellence-award": frozenset({"大學部", "五專部"}),
+    # 進修部（含碩專）另有選課辦法，五專部另有專科部選課辦法
+    "ntut-course-selection": frozenset({"大學部", "研究所"}),
+    "ntut-tuition-payment-refund": frozenset({"大學部", "研究所", "五專部"}),
+    "ntut-cross-division-course-selection": _ALL - {"五專部"},
+    # 只給日間部研究生
+    "ntut-graduate-internship-research-course": _DAY_GRADUATE,
     "ntut-graduate-english-graduation-threshold": _DAY_GRADUATE,
     "ntut-doctoral-degree-examination": _DAY_GRADUATE,
     "ntut-doctoral-candidacy-qualification": _DAY_GRADUATE,
+    # 研究所與碩士在職專班
     "ntut-master-to-phd-direct-admission": _GRADUATE,
     "ntut-masters-degree-examination": _GRADUATE,
     "ntut-thesis-advisor-student-guidelines": _GRADUATE,
     "ntut-thesis-academic-ethics-violation": _GRADUATE,
     "ntut-graduate-research-ethics-education": _GRADUATE,
     "ntut-graduate-research-achievement-award": _GRADUATE,
+    # 全校通用
+    "ntut-masters-prestudy": _ALL,
+    "ntut-bachelor-to-phd-direct-admission": _ALL,
+    "ntut-admission-event-travel-subsidy": _ALL,
+    "ntut-suspension-withdrawal": _ALL,
+    "ntut-study-abroad-enrollment-status": _ALL,
+    "ntut-overseas-joint-degree": _ALL,
+    "ntut-student-id-card": _ALL,
+    "ntut-credit-transfer": _ALL,
+    "ntut-intercollegiate-course-selection": _ALL,
+    "ntut-regional-study-abroad": _ALL,
+    "ntut-summer-session": _ALL,
+    "ntut-online-digital-course-credit": _ALL,
+    "ntut-academic-program": _ALL,
+    "ntut-semester-grade-submission-correction": _ALL,
+    "ntut-examination-rules": _ALL,
+    "ntut-cheating-disciplinary-notes": _ALL,
+    "ntut-graduation-leaving-procedures": _ALL,
+    "ntut-english-threshold-campus-test": _ALL,
+    "ntut-graduation-qualification-review": _ALL,
+    "ntut-foreign-language-certificate-award": _ALL,
+    "ntut-emi-teaching-assistant-award": _ALL,
+    "ntut-distance-learning": _ALL,
+    "ntut-disaster-affected-student-protection": _ALL,
+    "ntut-degree-title-conferral": _ALL,
+    "ntut-certificate-fees": _ALL,
 }
 
 # 問題裡的說法 → 可能的學制。長的先比對，比對到的字不再給短的用
