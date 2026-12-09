@@ -89,8 +89,8 @@
 - 定規則前已經看過 `dev-v1` 之前的初步結果，dev 分數偏樂觀。
 - PRF 與混合斷詞的參數沿用初步實驗的值。混合斷詞改在查詢端降權，和初步實驗的索引端做法不同。
 - 同文折疊的輸出依名次排序，分數不保證遞減。
-- PRF 可能回傳只命中回饋詞的條文，影響拒答判斷。
-- `data/expansions.jsonl` 由 subagent 產生，不能用 `scripts/gen_queries.py` 重現。
+- 同文折疊以 `Chunk.text` 逐字相等分組，跨法規、跨學制都算同組。查碩士班時若學士班那份分數較高，碩士班那份會被排到後面。量測時 qrels 要把所有同文副本都算相關（`scripts/dup_report.py` 可列出），否則數字偏低。
+- `data/expansions.jsonl` 由 subagent 產生，不能用 `scripts/gen_queries.py` 重現；其中的 `text_hash` 與 `prompt_version: "v1"` 為事後依當時 `data/chunks.jsonl` 回填。
 - holdout 尚未建立。問法和 holdout 題目的相似度比對、定案後的 holdout 對照都還沒做。
 
 ## 代價

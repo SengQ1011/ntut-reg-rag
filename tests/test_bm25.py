@@ -358,6 +358,15 @@ def test_prf_expands_from_top_docs_and_keeps_original_query_terms(chunks):
     assert hits[0].chunk_id == "fake-xuanke#art3"
 
 
+def test_prf_filters_out_docs_without_original_query_match(chunks):
+    art1 = chunks[0].model_copy(update={"chunk_id": "fake-a#1", "text": "加退選線上辦理"})
+    art2 = chunks[0].model_copy(update={"chunk_id": "fake-b#2", "text": "僅供線上查詢"})
+    base = BM25Retriever([art1, art2], doc_text=bm25.text_only)
+    prf = bm25.PRFRetriever(base, top_docs=1, fb_terms=20, alpha=0.5)
+    assert "線上" in prf.expand_terms("加退選")
+    assert [h.chunk_id for h in prf.search("加退選", k=10).hits] == ["fake-a#1"]
+
+
 def test_prf_alpha_one_matches_base_ranking(chunks):
     base = BM25Retriever(chunks, doc_text=bm25.chapter_and_text)
     prf = bm25.PRFRetriever(base, top_docs=2, fb_terms=4, alpha=1.0)

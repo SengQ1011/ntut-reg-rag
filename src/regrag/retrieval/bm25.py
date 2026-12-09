@@ -600,7 +600,7 @@ class PRFRetriever:
     （不排除原查詢詞，強化共現詞）；原查詢詞與回饋詞各自除以最大值正規化後，
     以 alpha（原查詢）與 1 - alpha（回饋詞）加權合併重檢。
 
-    注意：第二輪可能回傳只命中回饋詞、未命中原查詢詞的條文。
+    注意：第二輪只保留原查詢詞至少命中一次的條文（避免離題問題因回饋詞而不拒答）。
     """
 
     def __init__(
@@ -650,10 +650,15 @@ class PRFRetriever:
     def rank(self, query: str, k: int = 10) -> list[Hit]:
         if k < 1:
             raise ValueError("k 必須 >= 1")
+        tokens = self.base.query_tokens(query)
+        orig_scores = self.base.score_tokens(tokens)
+        if not orig_scores:
+            return []
         scores = score_weighted(
             self.base.index, self.expand_terms(query), self.base.k1, self.base.b
         )
-        return _to_hits(self.base.chunks, scores, k)
+        filtered = {doc_id: s for doc_id, s in scores.items() if doc_id in orig_scores}
+        return _to_hits(self.base.chunks, filtered, k)
 
     def search(self, query: str, k: int = 10) -> RetrievalResult:
         start = time.perf_counter()
