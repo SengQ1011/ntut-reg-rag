@@ -1,233 +1,233 @@
-qid	chunk_id	A	B	final	how
+qid	chunk_id	Jx-study	coswer-27	final	how
 dev-001	ntut-academic-program#art5	1	0	1	逐筆
 dev-001	ntut-academic-regulations#art16	1	0	1	逐筆
-dev-001	ntut-minor#art7	1	0	1	整組套用 K
-dev-001	ntut-self-directed-learning-course#art3	1	0	1	整組套用 K
-dev-002	ntut-academic-regulations#art13	1	0	1	整組套用 K
-dev-002	ntut-academic-regulations#art45-1	1	0	1	整組套用 K
-dev-002	ntut-credit-transfer#art2	1	0	1	整組套用 K
-dev-002	ntut-department-transfer#art11	1	0	1	整組套用 K
-dev-002	ntut-graduate-internship-research-course#art8	1	0	1	整組套用 K
-dev-002	ntut-intercollegiate-course-selection#art3	1	0	1	整組套用 K
-dev-002	ntut-interdisciplinary-capstone#art5	1	0	1	整組套用 K
-dev-002	ntut-overseas-joint-degree#art10	1	0	1	整組套用 K
-dev-002	ntut-second-specialty#art4	1	0	1	整組套用 K
-dev-003	ntut-disaster-affected-student-protection#art6	1	0	1	整組套用 K
-dev-003	ntut-study-abroad-enrollment-status#art3	1	0	1	整組套用 K
-dev-005	ntut-academic-program#art5	1	0	1	整組套用 K
+dev-001	ntut-minor#art7	1	0	1	採 Jx-study
+dev-001	ntut-self-directed-learning-course#art3	1	0	1	採 Jx-study
+dev-002	ntut-academic-regulations#art13	1	0	1	採 Jx-study
+dev-002	ntut-academic-regulations#art45-1	1	0	1	採 Jx-study
+dev-002	ntut-credit-transfer#art2	1	0	1	採 Jx-study
+dev-002	ntut-department-transfer#art11	1	0	1	採 Jx-study
+dev-002	ntut-graduate-internship-research-course#art8	1	0	1	採 Jx-study
+dev-002	ntut-intercollegiate-course-selection#art3	1	0	1	採 Jx-study
+dev-002	ntut-interdisciplinary-capstone#art5	1	0	1	採 Jx-study
+dev-002	ntut-overseas-joint-degree#art10	1	0	1	採 Jx-study
+dev-002	ntut-second-specialty#art4	1	0	1	採 Jx-study
+dev-003	ntut-disaster-affected-student-protection#art6	1	0	1	採 Jx-study
+dev-003	ntut-study-abroad-enrollment-status#art3	1	0	1	採 Jx-study
+dev-005	ntut-academic-program#art5	1	0	1	採 Jx-study
 dev-005	ntut-academic-regulations#art103	1	2	1	逐筆
 dev-005	ntut-academic-regulations#art122	1	2	1	逐筆
 dev-005	ntut-academic-regulations#art18	1	2	1	逐筆
-dev-005	ntut-academic-regulations#art18-1	1	0	1	整組套用 K
+dev-005	ntut-academic-regulations#art18-1	1	0	1	採 Jx-study
 dev-005	ntut-academic-regulations#art20	1	2	1	逐筆
-dev-005	ntut-department-transfer#art10	1	0	1	整組套用 K
-dev-005	ntut-disaster-affected-student-protection#art6	1	0	1	整組套用 K
-dev-005	ntut-doctoral-degree-examination#art2	2	0	2	整組套用 K
-dev-005	ntut-masters-degree-examination#art2	2	0	2	整組套用 K
-dev-005	ntut-overseas-joint-degree#art11	1	0	1	整組套用 K
-dev-005	ntut-second-specialty#art8	1	0	1	整組套用 K
-dev-006	ntut-academic-regulations#art71	1	0	1	整組套用 K
-dev-006	ntut-academic-regulations#art85	1	0	1	整組套用 K
-dev-006	ntut-disaster-affected-student-protection#art6	1	0	1	整組套用 K
-dev-006	ntut-double-major#art11	1	0	1	整組套用 K
-dev-006	ntut-double-major#art7	1	0	1	整組套用 K
-dev-006	ntut-minor#art9	1	0	1	整組套用 K
-dev-007	ntut-disaster-affected-student-protection#art6	1	0	1	整組套用 K
-dev-007	ntut-double-major#art11	1	0	1	整組套用 K
-dev-007	ntut-double-major#art7	1	0	1	整組套用 K
-dev-007	ntut-minor#art17	1	0	1	整組套用 K
-dev-007	ntut-minor#art9	1	0	1	整組套用 K
-dev-008	ntut-academic-regulations#art16	0	1	0	整組套用 K
-dev-008	ntut-course-selection#art8	1	0	1	整組套用 K
+dev-005	ntut-department-transfer#art10	1	0	1	採 Jx-study
+dev-005	ntut-disaster-affected-student-protection#art6	1	0	1	採 Jx-study
+dev-005	ntut-doctoral-degree-examination#art2	2	0	2	採 Jx-study
+dev-005	ntut-masters-degree-examination#art2	2	0	2	採 Jx-study
+dev-005	ntut-overseas-joint-degree#art11	1	0	1	採 Jx-study
+dev-005	ntut-second-specialty#art8	1	0	1	採 Jx-study
+dev-006	ntut-academic-regulations#art71	1	0	1	採 Jx-study
+dev-006	ntut-academic-regulations#art85	1	0	1	採 Jx-study
+dev-006	ntut-disaster-affected-student-protection#art6	1	0	1	採 Jx-study
+dev-006	ntut-double-major#art11	1	0	1	採 Jx-study
+dev-006	ntut-double-major#art7	1	0	1	採 Jx-study
+dev-006	ntut-minor#art9	1	0	1	採 Jx-study
+dev-007	ntut-disaster-affected-student-protection#art6	1	0	1	採 Jx-study
+dev-007	ntut-double-major#art11	1	0	1	採 Jx-study
+dev-007	ntut-double-major#art7	1	0	1	採 Jx-study
+dev-007	ntut-minor#art17	1	0	1	採 Jx-study
+dev-007	ntut-minor#art9	1	0	1	採 Jx-study
+dev-008	ntut-academic-regulations#art16	0	1	0	採 Jx-study
+dev-008	ntut-course-selection#art8	1	0	1	採 Jx-study
 dev-008	ntut-self-directed-learning-course#art4	1	0	1	逐筆
-dev-008	ntut-summer-session#art8	1	0	1	整組套用 K
+dev-008	ntut-summer-session#art8	1	0	1	採 Jx-study
 dev-009	ntut-academic-regulations#art119	0	1	1	逐筆
-dev-009	ntut-credit-transfer#art3	1	0	1	整組套用 K
-dev-009	ntut-disaster-affected-student-protection#art4	1	0	1	整組套用 K
-dev-009	ntut-double-major#art18	1	0	1	整組套用 K
-dev-009	ntut-minor#art18	1	0	1	整組套用 K
+dev-009	ntut-credit-transfer#art3	1	0	1	採 Jx-study
+dev-009	ntut-disaster-affected-student-protection#art4	1	0	1	採 Jx-study
+dev-009	ntut-double-major#art18	1	0	1	採 Jx-study
+dev-009	ntut-minor#art18	1	0	1	採 Jx-study
 dev-010	ntut-academic-regulations#art45	1	2	2	逐筆
-dev-010	ntut-delayed-major-declaration#art7	1	0	1	整組套用 K
-dev-010	ntut-minor#art11	1	0	1	整組套用 K
-dev-010	ntut-minor#art16	1	0	1	整組套用 K
-dev-010	ntut-minor#art20	1	0	1	整組套用 K
+dev-010	ntut-delayed-major-declaration#art7	1	0	1	採 Jx-study
+dev-010	ntut-minor#art11	1	0	1	採 Jx-study
+dev-010	ntut-minor#art16	1	0	1	採 Jx-study
+dev-010	ntut-minor#art20	1	0	1	採 Jx-study
 dev-011	ntut-academic-regulations#art45	1	2	2	逐筆
-dev-011	ntut-double-major#art16	1	0	1	整組套用 K
-dev-011	ntut-double-major#art20	1	0	1	整組套用 K
-dev-011	ntut-double-major#art9	1	0	1	整組套用 K
+dev-011	ntut-double-major#art16	1	0	1	採 Jx-study
+dev-011	ntut-double-major#art20	1	0	1	採 Jx-study
+dev-011	ntut-double-major#art9	1	0	1	採 Jx-study
 dev-013	ntut-certificate-fees#art3	1	0	0	逐筆
-dev-014	ntut-degree-title-conferral#art6	1	0	1	整組套用 K
-dev-014	ntut-english-course-credit-transfer-until-113#art4	1	0	1	整組套用 K
-dev-014	ntut-english-course-exemption-from-114#art4	1	0	1	整組套用 K
-dev-014	ntut-english-graduation-threshold-from-110-2#art9	1	0	1	整組套用 K
-dev-014	ntut-graduate-english-graduation-threshold#art8	1	0	1	整組套用 K
+dev-014	ntut-degree-title-conferral#art6	1	0	1	採 Jx-study
+dev-014	ntut-english-course-credit-transfer-until-113#art4	1	0	1	採 Jx-study
+dev-014	ntut-english-course-exemption-from-114#art4	1	0	1	採 Jx-study
+dev-014	ntut-english-graduation-threshold-from-110-2#art9	1	0	1	採 Jx-study
+dev-014	ntut-graduate-english-graduation-threshold#art8	1	0	1	採 Jx-study
 dev-015	ntut-academic-regulations#art136	0	1	1	逐筆
 dev-015	ntut-academic-regulations#art49-3	0	1	1	逐筆
-dev-016	ntut-academic-regulations#art109	1	0	1	整組套用 K
-dev-016	ntut-academic-regulations#art134	1	0	1	整組套用 K
-dev-016	ntut-academic-regulations#art18-1	1	0	1	整組套用 K
-dev-016	ntut-academic-regulations#art22	1	0	1	整組套用 K
-dev-016	ntut-academic-regulations#art59	1	0	1	整組套用 K
-dev-016	ntut-academic-regulations#art72	1	0	1	整組套用 K
-dev-016	ntut-academic-regulations#art86	1	0	1	整組套用 K
-dev-016	ntut-bachelor-to-phd-direct-admission#art11	1	0	1	整組套用 K
-dev-016	ntut-double-major#art6	1	0	1	整組套用 K
-dev-016	ntut-master-to-phd-direct-admission#art8	1	0	1	整組套用 K
-dev-017	ntut-academic-regulations#art16	1	0	1	整組套用 K
-dev-017	ntut-self-directed-learning-course#art3	1	0	1	整組套用 K
+dev-016	ntut-academic-regulations#art109	1	0	1	採 Jx-study
+dev-016	ntut-academic-regulations#art134	1	0	1	採 Jx-study
+dev-016	ntut-academic-regulations#art18-1	1	0	1	採 Jx-study
+dev-016	ntut-academic-regulations#art22	1	0	1	採 Jx-study
+dev-016	ntut-academic-regulations#art59	1	0	1	採 Jx-study
+dev-016	ntut-academic-regulations#art72	1	0	1	採 Jx-study
+dev-016	ntut-academic-regulations#art86	1	0	1	採 Jx-study
+dev-016	ntut-bachelor-to-phd-direct-admission#art11	1	0	1	採 Jx-study
+dev-016	ntut-double-major#art6	1	0	1	採 Jx-study
+dev-016	ntut-master-to-phd-direct-admission#art8	1	0	1	採 Jx-study
+dev-017	ntut-academic-regulations#art16	1	0	1	採 Jx-study
+dev-017	ntut-self-directed-learning-course#art3	1	0	1	採 Jx-study
 dev-017	ntut-tuition-payment-refund#art4	0	1	1	逐筆
 dev-018	ntut-academic-regulations#art121	1	2	2	逐筆
-dev-018	ntut-academic-regulations#art13	1	0	1	整組套用 K
-dev-018	ntut-credit-transfer#art11	1	0	1	整組套用 K
-dev-018	ntut-credit-transfer#art14	1	0	1	整組套用 K
-dev-018	ntut-credit-transfer#art2	2	1	2	整組套用 K
-dev-018	ntut-credit-transfer#art5	1	0	1	整組套用 K
-dev-018	ntut-credit-transfer#art6	2	1	2	整組套用 K
-dev-018	ntut-credit-transfer#art7	1	0	1	整組套用 K
-dev-018	ntut-credit-transfer#art9	1	0	1	整組套用 K
-dev-018	ntut-overseas-joint-degree#art16	1	0	1	整組套用 K
+dev-018	ntut-academic-regulations#art13	1	0	1	採 Jx-study
+dev-018	ntut-credit-transfer#art11	1	0	1	採 Jx-study
+dev-018	ntut-credit-transfer#art14	1	0	1	採 Jx-study
+dev-018	ntut-credit-transfer#art2	2	1	2	採 Jx-study
+dev-018	ntut-credit-transfer#art5	1	0	1	採 Jx-study
+dev-018	ntut-credit-transfer#art6	2	1	2	採 Jx-study
+dev-018	ntut-credit-transfer#art7	1	0	1	採 Jx-study
+dev-018	ntut-credit-transfer#art9	1	0	1	採 Jx-study
+dev-018	ntut-overseas-joint-degree#art16	1	0	1	採 Jx-study
 dev-019	ntut-academic-regulations#art40	0	1	1	逐筆
-dev-019	ntut-disaster-affected-student-protection#art6	1	0	1	整組套用 K
+dev-019	ntut-disaster-affected-student-protection#art6	1	0	1	採 Jx-study
 dev-019	ntut-study-abroad-enrollment-status#art3	1	0	1	逐筆
-dev-020	ntut-course-selection#art8	1	0	1	整組套用 K
-dev-020	ntut-english-graduation-threshold-from-110-2#art11	1	0	1	整組套用 K
-dev-020	ntut-self-directed-learning-course#art4	1	0	1	整組套用 K
-dev-020	ntut-summer-session#art8	1	0	1	整組套用 K
-dev-020	ntut-undergraduate-internship-course#art7	1	0	1	整組套用 K
-dev-021	ntut-delayed-major-declaration#art7	1	0	1	整組套用 K
-dev-021	ntut-minor#art15	1	0	1	整組套用 K
-dev-021	ntut-minor#art16	1	0	1	整組套用 K
-dev-021	ntut-minor#art20	1	0	1	整組套用 K
-dev-021	ntut-minor#art5	1	0	1	整組套用 K
-dev-022	ntut-double-major#art15	1	0	1	整組套用 K
-dev-022	ntut-double-major#art16	1	0	1	整組套用 K
-dev-022	ntut-double-major#art2	1	0	1	整組套用 K
-dev-022	ntut-double-major#art20	1	0	1	整組套用 K
-dev-022	ntut-double-major#art3	1	0	1	整組套用 K
-dev-022	ntut-double-major#art6	1	0	1	整組套用 K
+dev-020	ntut-course-selection#art8	1	0	1	採 Jx-study
+dev-020	ntut-english-graduation-threshold-from-110-2#art11	1	0	1	採 Jx-study
+dev-020	ntut-self-directed-learning-course#art4	1	0	1	採 Jx-study
+dev-020	ntut-summer-session#art8	1	0	1	採 Jx-study
+dev-020	ntut-undergraduate-internship-course#art7	1	0	1	採 Jx-study
+dev-021	ntut-delayed-major-declaration#art7	1	0	1	採 Jx-study
+dev-021	ntut-minor#art15	1	0	1	採 Jx-study
+dev-021	ntut-minor#art16	1	0	1	採 Jx-study
+dev-021	ntut-minor#art20	1	0	1	採 Jx-study
+dev-021	ntut-minor#art5	1	0	1	採 Jx-study
+dev-022	ntut-double-major#art15	1	0	1	採 Jx-study
+dev-022	ntut-double-major#art16	1	0	1	採 Jx-study
+dev-022	ntut-double-major#art2	1	0	1	採 Jx-study
+dev-022	ntut-double-major#art20	1	0	1	採 Jx-study
+dev-022	ntut-double-major#art3	1	0	1	採 Jx-study
+dev-022	ntut-double-major#art6	1	0	1	採 Jx-study
 dev-022	ntut-double-major#art9	1	0	1	逐筆
-dev-023	ntut-credit-transfer#art11	1	0	1	整組套用 K
-dev-023	ntut-english-course-credit-transfer-until-113#art3	1	0	1	整組套用 K
-dev-023	ntut-english-course-credit-transfer-until-113#art7	1	0	1	整組套用 K
-dev-023	ntut-english-course-exemption-from-114#art3	1	0	1	整組套用 K
+dev-023	ntut-credit-transfer#art11	1	0	1	採 Jx-study
+dev-023	ntut-english-course-credit-transfer-until-113#art3	1	0	1	採 Jx-study
+dev-023	ntut-english-course-credit-transfer-until-113#art7	1	0	1	採 Jx-study
+dev-023	ntut-english-course-exemption-from-114#art3	1	0	1	採 Jx-study
 dev-023	ntut-english-graduation-threshold-from-110-2#art4	0	1	0	逐筆
-dev-023	ntut-english-placement-exam#art6	1	0	1	整組套用 K
-dev-024	ntut-degree-title-conferral#art6	1	0	1	整組套用 K
-dev-024	ntut-english-course-credit-transfer-until-113#art4	1	0	1	整組套用 K
-dev-024	ntut-english-course-exemption-from-114#art4	1	0	1	整組套用 K
-dev-024	ntut-english-graduation-threshold-from-110-2#art9	1	0	1	整組套用 K
-dev-024	ntut-graduate-english-graduation-threshold#art8	1	0	1	整組套用 K
+dev-023	ntut-english-placement-exam#art6	1	0	1	採 Jx-study
+dev-024	ntut-degree-title-conferral#art6	1	0	1	採 Jx-study
+dev-024	ntut-english-course-credit-transfer-until-113#art4	1	0	1	採 Jx-study
+dev-024	ntut-english-course-exemption-from-114#art4	1	0	1	採 Jx-study
+dev-024	ntut-english-graduation-threshold-from-110-2#art9	1	0	1	採 Jx-study
+dev-024	ntut-graduate-english-graduation-threshold#art8	1	0	1	採 Jx-study
 dev-025	ntut-certificate-fees#art4	0	1	1	逐筆
-dev-026	ntut-academic-regulations#art119	1	0	1	整組套用 K
+dev-026	ntut-academic-regulations#art119	1	0	1	採 Jx-study
 dev-026	ntut-academic-regulations#art143	0	1	1	逐筆
 dev-026	ntut-academic-regulations#art144	0	1	1	逐筆
 dev-026	ntut-credit-transfer#art10	0	1	1	逐筆
-dev-026	ntut-credit-transfer#art3	1	0	1	整組套用 K
-dev-026	ntut-credit-transfer#art9	1	0	1	整組套用 K
-dev-026	ntut-disaster-affected-student-protection#art4	1	0	1	整組套用 K
+dev-026	ntut-credit-transfer#art3	1	0	1	採 Jx-study
+dev-026	ntut-credit-transfer#art9	1	0	1	採 Jx-study
+dev-026	ntut-disaster-affected-student-protection#art4	1	0	1	採 Jx-study
 dev-026	ntut-double-major#art15	1	0	1	逐筆
-dev-026	ntut-intercollegiate-course-selection#art4	1	0	1	整組套用 K
-dev-026	ntut-intercollegiate-course-selection#art8	1	0	1	整組套用 K
-dev-026	ntut-junior-college-course-selection#art5	1	0	1	整組套用 K
-dev-026	ntut-military-service-flexible-study#art3	1	0	1	整組套用 K
+dev-026	ntut-intercollegiate-course-selection#art4	1	0	1	採 Jx-study
+dev-026	ntut-intercollegiate-course-selection#art8	1	0	1	採 Jx-study
+dev-026	ntut-junior-college-course-selection#art5	1	0	1	採 Jx-study
+dev-026	ntut-military-service-flexible-study#art3	1	0	1	採 Jx-study
 dev-026	ntut-minor#art15	1	0	1	逐筆
-dev-026	ntut-minor#art18	1	0	1	整組套用 K
+dev-026	ntut-minor#art18	1	0	1	採 Jx-study
 dev-026	ntut-study-abroad-enrollment-status#art5	0	1	1	逐筆
-dev-027	ntut-academic-regulations#art25	1	0	1	整組套用 K
+dev-027	ntut-academic-regulations#art25	1	0	1	採 Jx-study
 dev-027	ntut-academic-regulations#art71	1	2	2	逐筆
 dev-027	ntut-academic-regulations#art85	1	2	2	逐筆
-dev-027	ntut-disaster-affected-student-protection#art6	1	0	1	整組套用 K
-dev-027	ntut-double-major#art11	1	0	1	整組套用 K
-dev-027	ntut-double-major#art7	1	0	1	整組套用 K
-dev-027	ntut-minor#art9	1	0	1	整組套用 K
-dev-028	ntut-academic-program#art5	1	0	1	整組套用 K
-dev-028	ntut-academic-regulations#art18-1	1	0	1	整組套用 K
-dev-028	ntut-academic-regulations#art43	1	0	1	整組套用 K
-dev-028	ntut-department-transfer#art10	1	0	1	整組套用 K
-dev-028	ntut-disaster-affected-student-protection#art6	1	0	1	整組套用 K
-dev-028	ntut-overseas-joint-degree#art11	1	0	1	整組套用 K
-dev-028	ntut-second-specialty#art8	1	0	1	整組套用 K
+dev-027	ntut-disaster-affected-student-protection#art6	1	0	1	採 Jx-study
+dev-027	ntut-double-major#art11	1	0	1	採 Jx-study
+dev-027	ntut-double-major#art7	1	0	1	採 Jx-study
+dev-027	ntut-minor#art9	1	0	1	採 Jx-study
+dev-028	ntut-academic-program#art5	1	0	1	採 Jx-study
+dev-028	ntut-academic-regulations#art18-1	1	0	1	採 Jx-study
+dev-028	ntut-academic-regulations#art43	1	0	1	採 Jx-study
+dev-028	ntut-department-transfer#art10	1	0	1	採 Jx-study
+dev-028	ntut-disaster-affected-student-protection#art6	1	0	1	採 Jx-study
+dev-028	ntut-overseas-joint-degree#art11	1	0	1	採 Jx-study
+dev-028	ntut-second-specialty#art8	1	0	1	採 Jx-study
 dev-029	ntut-academic-regulations#art107	1	0	1	逐筆
 dev-029	ntut-academic-regulations#art108	1	0	1	逐筆
 dev-029	ntut-academic-regulations#art129	1	0	1	逐筆
-dev-029	ntut-academic-regulations#art13	1	0	1	整組套用 M
-dev-029	ntut-academic-regulations#art131	1	0	1	整組套用 M
-dev-029	ntut-academic-regulations#art18	0	1	1	整組套用 M
-dev-029	ntut-academic-regulations#art43	1	0	1	整組套用 M
-dev-029	ntut-academic-regulations#art50	1	0	1	整組套用 M
-dev-029	ntut-department-transfer#art3	1	0	1	整組套用 M
-dev-029	ntut-disaster-affected-student-protection#art6	1	0	1	整組套用 M
-dev-029	ntut-military-service-flexible-study#art3	1	0	1	整組套用 M
-dev-029	ntut-study-abroad-enrollment-status#art3	1	0	1	整組套用 M
-dev-029	ntut-suspension-withdrawal#art3	1	0	1	整組套用 M
-dev-029	ntut-suspension-withdrawal#art5	1	0	1	整組套用 M
-dev-030	ntut-academic-regulations#art143	1	0	1	整組套用 M
-dev-030	ntut-academic-regulations#art144	1	0	1	整組套用 M
-dev-030	ntut-academic-regulations#art19	1	2	2	整組套用 M
-dev-030	ntut-academic-regulations#art19-1	1	0	1	整組套用 M
-dev-030	ntut-credit-transfer#art10	1	0	1	整組套用 M
-dev-030	ntut-credit-transfer#art2	1	2	2	整組套用 M
-dev-030	ntut-credit-transfer#art3	1	0	1	整組套用 M
-dev-030	ntut-credit-transfer#art9	1	2	2	整組套用 M
-dev-030	ntut-department-transfer#art11	1	0	1	整組套用 M
-dev-030	ntut-english-course-credit-transfer-until-113#art4	1	0	1	整組套用 M
-dev-030	ntut-english-course-credit-transfer-until-113#art6	1	0	1	整組套用 M
-dev-030	ntut-graduate-internship-research-course#art8	1	0	1	整組套用 M
-dev-030	ntut-intercollegiate-course-selection#art3	1	0	1	整組套用 M
-dev-030	ntut-interdisciplinary-capstone#art5	1	0	1	整組套用 M
-dev-030	ntut-online-digital-course-credit#art4	1	0	1	整組套用 M
-dev-030	ntut-overseas-joint-degree#art10	1	0	1	整組套用 M
-dev-030	ntut-overseas-joint-degree#art16	1	0	1	整組套用 M
-dev-030	ntut-second-specialty#art4	1	0	1	整組套用 M
-dev-031	ntut-academic-regulations#art45	1	2	2	整組套用 M
-dev-031	ntut-degree-title-conferral#art7	1	0	2	整組套用 M
-dev-031	ntut-double-major#art13	1	0	1	整組套用 M
-dev-031	ntut-minor#art13	1	2	2	整組套用 M
-dev-031	ntut-minor#art15	1	0	1	整組套用 M
-dev-031	ntut-minor#art16	1	0	1	整組套用 M
-dev-031	ntut-minor#art20	1	0	1	整組套用 M
-dev-031	ntut-minor#art28	1	0	1	整組套用 M
-dev-031	ntut-minor#art6	1	2	2	整組套用 M
-dev-032	ntut-credit-transfer#art10	0	1	0	整組套用 M
-dev-032	ntut-credit-transfer#art3	1	0	1	整組套用 M
-dev-032	ntut-credit-transfer#art9	1	0	1	整組套用 M
-dev-032	ntut-disaster-affected-student-protection#art4	1	0	1	整組套用 M
-dev-032	ntut-double-major#art15	1	0	1	整組套用 M
-dev-032	ntut-intercollegiate-course-selection#art5	1	2	2	整組套用 M
-dev-032	ntut-intercollegiate-course-selection#art9	1	0	1	整組套用 M
-dev-032	ntut-junior-college-course-selection#art5	1	2	2	整組套用 M
-dev-032	ntut-military-service-flexible-study#art3	1	0	1	整組套用 M
-dev-032	ntut-minor#art15	1	0	1	整組套用 M
-dev-033	ntut-academic-regulations#art103	1	0	1	整組套用 M
-dev-033	ntut-academic-regulations#art121	1	0	1	整組套用 M
-dev-033	ntut-academic-regulations#art19	1	0	2	整組套用 M
-dev-033	ntut-credit-transfer#art11	1	0	1	整組套用 M
-dev-033	ntut-credit-transfer#art2	1	0	1	整組套用 M
-dev-033	ntut-credit-transfer#art6	1	0	1	整組套用 M
-dev-033	ntut-credit-transfer#art9	1	0	1	整組套用 M
-dev-033	ntut-english-course-credit-transfer-until-113#art3	1	0	1	整組套用 M
-dev-033	ntut-english-course-credit-transfer-until-113#art4	1	2	2	整組套用 M
-dev-033	ntut-english-course-credit-transfer-until-113#art7	1	0	1	整組套用 M
-dev-033	ntut-english-graduation-threshold-from-110-2#art4	0	1	0	整組套用 M
-dev-033	ntut-international-student-english-credit-transfer#art2	0	1	1	整組套用 M
-dev-033	ntut-international-student-english-credit-transfer#art3	0	1	1	整組套用 M
-dev-034	ntut-credit-transfer#art11	1	0	1	整組套用 M
-dev-034	ntut-credit-transfer#art14	0	1	1	整組套用 M
-dev-034	ntut-english-course-exemption-from-114#art3	1	0	1	整組套用 M
-dev-034	ntut-english-graduation-threshold-from-110-2#art4	0	1	0	整組套用 M
-dev-034	ntut-english-placement-exam#art6	1	0	1	整組套用 M
-dev-035	ntut-degree-title-conferral#art6	1	0	2	整組套用 M
-dev-035	ntut-english-graduation-threshold-from-110-2#art14	1	0	1	整組套用 M
-dev-035	ntut-english-graduation-threshold-from-110-2#art7	1	0	1	整組套用 M
-dev-035	ntut-graduate-english-graduation-threshold#art2	1	2	2	整組套用 M
-dev-036	ntut-degree-title-conferral#art6	1	0	2	整組套用 M
-dev-036	ntut-english-graduation-threshold-from-110-2#art14	1	0	1	整組套用 M
-dev-036	ntut-english-graduation-threshold-from-110-2#art4	1	0	1	整組套用 M
-dev-036	ntut-english-graduation-threshold-from-110-2#art5	1	0	1	整組套用 M
-dev-036	ntut-english-graduation-threshold-from-110-2#art6	1	0	1	整組套用 M
-dev-036	ntut-english-graduation-threshold-from-110-2#art7	1	0	1	整組套用 M
-dev-036	ntut-english-graduation-threshold-from-110-2#art8	1	0	1	整組套用 M
-dev-036	ntut-graduate-english-graduation-threshold#art2	1	2	2	整組套用 M
+dev-029	ntut-academic-regulations#art13	1	0	1	採 Jx-study（第 5、6 條）
+dev-029	ntut-academic-regulations#art131	1	0	1	採 Jx-study（第 5、6 條）
+dev-029	ntut-academic-regulations#art18	0	1	1	採 coswer-27（第 5、6 條）
+dev-029	ntut-academic-regulations#art43	1	0	1	採 Jx-study（第 5、6 條）
+dev-029	ntut-academic-regulations#art50	1	0	1	採 Jx-study（第 5、6 條）
+dev-029	ntut-department-transfer#art3	1	0	1	採 Jx-study（第 5、6 條）
+dev-029	ntut-disaster-affected-student-protection#art6	1	0	1	採 Jx-study（第 5、6 條）
+dev-029	ntut-military-service-flexible-study#art3	1	0	1	採 Jx-study（第 5、6 條）
+dev-029	ntut-study-abroad-enrollment-status#art3	1	0	1	採 Jx-study（第 5、6 條）
+dev-029	ntut-suspension-withdrawal#art3	1	0	1	採 Jx-study（第 5、6 條）
+dev-029	ntut-suspension-withdrawal#art5	1	0	1	採 Jx-study（第 5、6 條）
+dev-030	ntut-academic-regulations#art143	1	0	1	採 Jx-study（第 5、6 條）
+dev-030	ntut-academic-regulations#art144	1	0	1	採 Jx-study（第 5、6 條）
+dev-030	ntut-academic-regulations#art19	1	2	2	採 coswer-27（第 5、6 條）
+dev-030	ntut-academic-regulations#art19-1	1	0	1	採 Jx-study（第 5、6 條）
+dev-030	ntut-credit-transfer#art10	1	0	1	採 Jx-study（第 5、6 條）
+dev-030	ntut-credit-transfer#art2	1	2	2	採 coswer-27（第 5、6 條）
+dev-030	ntut-credit-transfer#art3	1	0	1	採 Jx-study（第 5、6 條）
+dev-030	ntut-credit-transfer#art9	1	2	2	採 coswer-27（第 5、6 條）
+dev-030	ntut-department-transfer#art11	1	0	1	採 Jx-study（第 5、6 條）
+dev-030	ntut-english-course-credit-transfer-until-113#art4	1	0	1	採 Jx-study（第 5、6 條）
+dev-030	ntut-english-course-credit-transfer-until-113#art6	1	0	1	採 Jx-study（第 5、6 條）
+dev-030	ntut-graduate-internship-research-course#art8	1	0	1	採 Jx-study（第 5、6 條）
+dev-030	ntut-intercollegiate-course-selection#art3	1	0	1	採 Jx-study（第 5、6 條）
+dev-030	ntut-interdisciplinary-capstone#art5	1	0	1	採 Jx-study（第 5、6 條）
+dev-030	ntut-online-digital-course-credit#art4	1	0	1	採 Jx-study（第 5、6 條）
+dev-030	ntut-overseas-joint-degree#art10	1	0	1	採 Jx-study（第 5、6 條）
+dev-030	ntut-overseas-joint-degree#art16	1	0	1	採 Jx-study（第 5、6 條）
+dev-030	ntut-second-specialty#art4	1	0	1	採 Jx-study（第 5、6 條）
+dev-031	ntut-academic-regulations#art45	1	2	2	採 coswer-27（第 5、6 條）
+dev-031	ntut-degree-title-conferral#art7	1	0	2	另定（第 5、6 條）
+dev-031	ntut-double-major#art13	1	0	1	採 Jx-study（第 5、6 條）
+dev-031	ntut-minor#art13	1	2	2	採 coswer-27（第 5、6 條）
+dev-031	ntut-minor#art15	1	0	1	採 Jx-study（第 5、6 條）
+dev-031	ntut-minor#art16	1	0	1	採 Jx-study（第 5、6 條）
+dev-031	ntut-minor#art20	1	0	1	採 Jx-study（第 5、6 條）
+dev-031	ntut-minor#art28	1	0	1	採 Jx-study（第 5、6 條）
+dev-031	ntut-minor#art6	1	2	2	採 coswer-27（第 5、6 條）
+dev-032	ntut-credit-transfer#art10	0	1	0	採 Jx-study（第 5、6 條）
+dev-032	ntut-credit-transfer#art3	1	0	1	採 Jx-study（第 5、6 條）
+dev-032	ntut-credit-transfer#art9	1	0	1	採 Jx-study（第 5、6 條）
+dev-032	ntut-disaster-affected-student-protection#art4	1	0	1	採 Jx-study（第 5、6 條）
+dev-032	ntut-double-major#art15	1	0	1	採 Jx-study（第 5、6 條）
+dev-032	ntut-intercollegiate-course-selection#art5	1	2	2	採 coswer-27（第 5、6 條）
+dev-032	ntut-intercollegiate-course-selection#art9	1	0	1	採 Jx-study（第 5、6 條）
+dev-032	ntut-junior-college-course-selection#art5	1	2	2	採 coswer-27（第 5、6 條）
+dev-032	ntut-military-service-flexible-study#art3	1	0	1	採 Jx-study（第 5、6 條）
+dev-032	ntut-minor#art15	1	0	1	採 Jx-study（第 5、6 條）
+dev-033	ntut-academic-regulations#art103	1	0	1	採 Jx-study（第 5、6 條）
+dev-033	ntut-academic-regulations#art121	1	0	1	採 Jx-study（第 5、6 條）
+dev-033	ntut-academic-regulations#art19	1	0	2	另定（第 5、6 條）
+dev-033	ntut-credit-transfer#art11	1	0	1	採 Jx-study（第 5、6 條）
+dev-033	ntut-credit-transfer#art2	1	0	1	採 Jx-study（第 5、6 條）
+dev-033	ntut-credit-transfer#art6	1	0	1	採 Jx-study（第 5、6 條）
+dev-033	ntut-credit-transfer#art9	1	0	1	採 Jx-study（第 5、6 條）
+dev-033	ntut-english-course-credit-transfer-until-113#art3	1	0	1	採 Jx-study（第 5、6 條）
+dev-033	ntut-english-course-credit-transfer-until-113#art4	1	2	2	採 coswer-27（第 5、6 條）
+dev-033	ntut-english-course-credit-transfer-until-113#art7	1	0	1	採 Jx-study（第 5、6 條）
+dev-033	ntut-english-graduation-threshold-from-110-2#art4	0	1	0	採 Jx-study（第 5、6 條）
+dev-033	ntut-international-student-english-credit-transfer#art2	0	1	1	採 coswer-27（第 5、6 條）
+dev-033	ntut-international-student-english-credit-transfer#art3	0	1	1	採 coswer-27（第 5、6 條）
+dev-034	ntut-credit-transfer#art11	1	0	1	採 Jx-study（第 5、6 條）
+dev-034	ntut-credit-transfer#art14	0	1	1	採 coswer-27（第 5、6 條）
+dev-034	ntut-english-course-exemption-from-114#art3	1	0	1	採 Jx-study（第 5、6 條）
+dev-034	ntut-english-graduation-threshold-from-110-2#art4	0	1	0	採 Jx-study（第 5、6 條）
+dev-034	ntut-english-placement-exam#art6	1	0	1	採 Jx-study（第 5、6 條）
+dev-035	ntut-degree-title-conferral#art6	1	0	2	另定（第 5、6 條）
+dev-035	ntut-english-graduation-threshold-from-110-2#art14	1	0	1	採 Jx-study（第 5、6 條）
+dev-035	ntut-english-graduation-threshold-from-110-2#art7	1	0	1	採 Jx-study（第 5、6 條）
+dev-035	ntut-graduate-english-graduation-threshold#art2	1	2	2	採 coswer-27（第 5、6 條）
+dev-036	ntut-degree-title-conferral#art6	1	0	2	另定（第 5、6 條）
+dev-036	ntut-english-graduation-threshold-from-110-2#art14	1	0	1	採 Jx-study（第 5、6 條）
+dev-036	ntut-english-graduation-threshold-from-110-2#art4	1	0	1	採 Jx-study（第 5、6 條）
+dev-036	ntut-english-graduation-threshold-from-110-2#art5	1	0	1	採 Jx-study（第 5、6 條）
+dev-036	ntut-english-graduation-threshold-from-110-2#art6	1	0	1	採 Jx-study（第 5、6 條）
+dev-036	ntut-english-graduation-threshold-from-110-2#art7	1	0	1	採 Jx-study（第 5、6 條）
+dev-036	ntut-english-graduation-threshold-from-110-2#art8	1	0	1	採 Jx-study（第 5、6 條）
+dev-036	ntut-graduate-english-graduation-threshold#art2	1	2	2	採 coswer-27（第 5、6 條）
 dev-007	ntut-double-major#art17	0	0	1	定案時補標（同文條文給同分）
 dev-019	ntut-academic-regulations#art107	0	0	1	定案時補標（同文條文給同分）
 dev-019	ntut-academic-regulations#art129	0	0	1	定案時補標（同文條文給同分）
