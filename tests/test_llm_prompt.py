@@ -107,3 +107,15 @@ def test_appendix_rule_without_standard_is_not_refusal(retrieval: RetrievalResul
     prompt = build_prompt(retrieval.query, retrieval.hits)
     assert "條文沒寫標準" in prompt
     assert "不算拒答" in prompt
+
+
+def test_prompt_names_the_askers_programs(retrieval: RetrievalResult):
+    # 一條條文常同時寫好幾個學制，篩條文分不開，要讓模型知道是誰在問
+    prompt = build_prompt(retrieval.query, retrieval.hits, programs=["研究所", "碩士在職專班"])
+    assert "## 提問者的學制\n研究所、碩士在職專班\n" in prompt
+    assert "其他學制的部分不要寫進 answer" in prompt
+
+
+def test_prompt_has_no_program_section_by_default(retrieval: RetrievalResult):
+    # answer() 不篩學制，prompt 要和以前一樣，④ 的端到端比較才不受影響
+    assert "提問者的學制" not in build_prompt(retrieval.query, retrieval.hits)

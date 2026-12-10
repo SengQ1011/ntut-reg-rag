@@ -111,8 +111,12 @@ export async function* askStream(
   for await (const message of readEvents(response.body, requestId)) {
     const data: unknown = JSON.parse(message.data)
     if (message.event === 'retrieval') {
-      const { request_id, retrieval } = data as { request_id: string; retrieval: RetrievalResult }
-      yield { type: 'retrieval', requestId: request_id, retrieval }
+      const {
+        request_id,
+        retrieval,
+        programs = [],
+      } = data as { request_id: string; retrieval: RetrievalResult; programs?: Program[] }
+      yield { type: 'retrieval', requestId: request_id, retrieval, programs }
     } else if (message.event === 'answer') {
       const { request_id, answer } = data as { request_id: string; answer: Answer }
       yield { type: 'answer', requestId: request_id, answer }

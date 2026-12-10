@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import { ApiError } from '@/api/client'
 import { fakeAnswer, fakeRetrieval } from '@/api/fixtures'
-import type { Answer } from '@/api/types'
+import { PROGRAMS, type Answer } from '@/api/types'
 
 import {
   canChoose,
@@ -25,7 +25,7 @@ const ask = (id: string, now = 1000): HistoryAction => ({
 const retrieved = (id: string): HistoryAction => ({
   type: 'event',
   id,
-  event: { type: 'retrieval', requestId: RID, retrieval: fakeRetrieval },
+  event: { type: 'retrieval', requestId: RID, retrieval: fakeRetrieval, programs: [] },
 })
 const answered = (id: string, answer: Answer = fakeAnswer): HistoryAction => ({
   type: 'event',
@@ -150,12 +150,11 @@ describe('historyReducer clarify', () => {
     expect(canChoose(state.turns, 'a')).toBe(true)
   })
 
-  it('choosing restarts the same turn and remembers the program and options', () => {
+  it('choosing restarts the same turn and remembers the program', () => {
     const state = run(ask('a'), retrieved('a'), clarified('a'), choose('a'))
     const turn = state.turns[0]!
     expect(turn.state).toMatchObject({ phase: 'retrieving', startedAt: 2000 })
     expect(turn.program).toBe('大學部')
-    expect(turn.options).toEqual(['大學部', '研究所'])
     expect(state.turns).toHaveLength(1)
   })
 
@@ -166,7 +165,7 @@ describe('historyReducer clarify', () => {
     expect(historyReducer(state, choose('a'))).toBe(state)
   })
 
-  it('rechoose goes back to clarify with the old options once the answer is done', () => {
+  it('rechoose offers every program once the answer is done', () => {
     const answeredState = run(ask('a'), retrieved('a'), clarified('a'), choose('a'), answered('a'))
     expect(canRechoose(answeredState.turns, 'a')).toBe(true)
 
@@ -175,7 +174,7 @@ describe('historyReducer clarify', () => {
     const turn = state.turns[0]!
     expect(turn.state).toMatchObject({
       phase: 'clarify',
-      options: ['大學部', '研究所'],
+      options: [...PROGRAMS],
     })
     expect(turn.program).toBeUndefined()
   })
@@ -225,11 +224,42 @@ describe('historyReducer clarify', () => {
     expect(historyReducer(state, { type: 'cancelRechoose', id: 'a' })).toBe(state)
   })
 
-  it('cannot rechoose while generating or when no program was chosen', () => {
+  it('cannot rechoose while generating or before the program is known', () => {
     const generating = run(ask('a'), retrieved('a'), clarified('a'), choose('a'), retrieved('a'))
     expect(canRechoose(generating.turns, 'a')).toBe(false)
-    const plain = run(ask('a'), retrieved('a'), answered('a'))
-    expect(canRechoose(plain.turns, 'a')).toBe(false)
-    expect(historyReducer(plain, { type: 'rechoose', id: 'a' })).toBe(plain)
+    const unknown = run(ask('a'), answered('a'))
+    expect(canRechoose(unknown.turns, 'a')).toBe(false)
+    expect(historyReducer(unknown, { type: 'rechoose', id: 'a' })).toBe(unknown)
+  })
+
+  it('remembers what the backend applied, and lets that turn rechoose', () => {
+    const applied: HistoryAction = {
+      type: 'event',
+      id: 'a',
+      event: { type: 'retrieval', requestId: RID, retrieval: fakeRetrieval, programs: ['大學部'] },
+    }
+    const state = run(ask('a'), applied, answered('a'))
+    expect(state.turns[0]?.applied).toEqual(['大學部'])
+    expect(canRechoose(state.turns, 'a')).toBe(true)
+
+    const cancelled = [
+      { type: 'rechoose', id: 'a' } as const,
+      { type: 'cancelRechoose', id: 'a' } as const,
+    ].reduce<HistoryState>(historyReducer, state)
+    expect(cancelled.turns[0]?.applied).toEqual(['大學部'])
+  })
+
+  it('asks for the program before sending anything on first use', () => {
+    const state = run({ ...ask('a'), needsProgram: true } as HistoryAction)
+    expect(state.turns[0]).toMatchObject({
+      setup: true,
+      state: { phase: 'clarify', options: [...PROGRAMS] },
+    })
+
+    const chosen = historyReducer(state, choose('a'))
+    // 第一次選的是記住的學制，不是只給這一題
+    expect(chosen.turns[0]?.program).toBeUndefined()
+    expect(chosen.turns[0]?.setup).toBeUndefined()
+    expect(chosen.turns[0]?.state.phase).toBe('retrieving')
   })
 })

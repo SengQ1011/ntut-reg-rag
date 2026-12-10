@@ -56,7 +56,7 @@ describe('askStream', () => {
     const events = await collect(askStream({ query: '休學', k: 3 }))
 
     expect(events).toEqual([
-      { type: 'retrieval', requestId: RID, retrieval: fakeRetrieval },
+      { type: 'retrieval', requestId: RID, retrieval: fakeRetrieval, programs: [] },
       { type: 'answer', requestId: RID, answer: fakeAnswer },
     ])
     expect(fetchMock).toHaveBeenCalledWith(
