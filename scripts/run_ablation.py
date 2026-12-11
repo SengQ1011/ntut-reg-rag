@@ -26,7 +26,7 @@ from regrag.ingest import load_chunks
 from regrag.ingest.expand import (
     PROMPT_VERSION,
     ExpansionRecord,
-    chunk_text_hash,
+    coverage_problems,
     load_expansion_records,
 )
 from regrag.retrieval.presets import (
@@ -52,30 +52,7 @@ def check_coverage(
     prompt_version: str = PROMPT_VERSION,
 ) -> None:
     """問法檔要和 chunks 一一對應；缺漏、多出或條文／prompt 版本不符都代表資料過期。"""
-    ids = {c.chunk_id for c in chunks}
-    problems: list[str] = []
-    if missing := sorted(ids - expansions.keys()):
-        problems.append(f"缺少問法 {len(missing)} 條（例如 {missing[0]}）")
-    if unknown := sorted(expansions.keys() - ids):
-        problems.append(f"不在 chunks 的問法 {len(unknown)} 條（例如 {unknown[0]}）")
-    stale_text = [
-        c.chunk_id
-        for c in chunks
-        if isinstance(rec := expansions.get(c.chunk_id), ExpansionRecord)
-        and rec.text_hash is not None
-        and rec.text_hash != chunk_text_hash(c)
-    ]
-    if stale_text:
-        problems.append(f"條文內容已變更 {len(stale_text)} 條（例如 {stale_text[0]}）")
-    stale_prompt = [
-        c.chunk_id
-        for c in chunks
-        if isinstance(rec := expansions.get(c.chunk_id), ExpansionRecord)
-        and rec.prompt_version is not None
-        and rec.prompt_version != prompt_version
-    ]
-    if stale_prompt:
-        problems.append(f"prompt 版本不符 {len(stale_prompt)} 條（例如 {stale_prompt[0]}）")
+    problems = coverage_problems(chunks, expansions, prompt_version=prompt_version)
     if problems:
         raise ValueError("問法檔和 chunks 對不上：" + "；".join(problems))
 

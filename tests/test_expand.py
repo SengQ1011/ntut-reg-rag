@@ -14,6 +14,7 @@ from regrag.ingest.expand import (
     PROMPT_VERSION,
     build_prompt,
     chunk_text_hash,
+    coverage_problems,
     fill_expansions,
     load_expansion_records,
     load_expansions,
@@ -613,3 +614,29 @@ def test_query_lookup_ignores_prompt_version(tmp_path: Path) -> None:
 def test_query_lookup_missing_file_raises(tmp_path: Path) -> None:
     with pytest.raises(FileNotFoundError):
         load_query_lookup(tmp_path / "missing.jsonl")
+
+
+def test_coverage_problems_lists_each_kind(tmp_path: Path) -> None:
+    chunks = _fake_chunks(4)
+    out = tmp_path / "expansions.jsonl"
+    write_expansions(
+        [
+            {"chunk_id": chunks[0].chunk_id, "queries": ["問"], "text_hash": "oldhash"},
+            {
+                "chunk_id": chunks[1].chunk_id,
+                "queries": ["問"],
+                "text_hash": chunk_text_hash(chunks[1]),
+                "prompt_version": "v0",
+            },
+            {"chunk_id": chunks[2].chunk_id, "queries": ["問"]},
+            {"chunk_id": "fake-none#art9", "queries": ["問"]},
+        ],
+        out,
+    )
+    problems = coverage_problems(chunks, load_expansion_records(out))
+    assert len(problems) == 4
+    assert problems[0].startswith("缺少問法 1 條")
+    assert problems[1].startswith("不在 chunks 的問法 1 條")
+    assert problems[2].startswith("條文內容已變更 1 條")
+    assert problems[3].startswith("prompt 版本不符 1 條")
+    assert coverage_problems(chunks[1:3], {c.chunk_id: ["問"] for c in chunks[1:3]}) == []
