@@ -38,6 +38,9 @@ B = 0.3
 CHUNKS_ENV = "REGRAG_CHUNKS"
 # 建好的索引放哪個資料夾（scripts/build_index.py 寫入；不進 repo）
 INDEX_ENV = "REGRAG_INDEX_DIR"
+# 指定 doc2query 問法檔的環境變數；沒設就用 presets.DEFAULT_EXPANSIONS（data/expansions.jsonl）。
+# 換一份 chunks 時要一起換，不然問法對不上（對不上的條文只索引篇章名＋條文）
+EXPANSIONS_ENV = "REGRAG_EXPANSIONS"
 DEFAULT_INDEX_DIR = "index"
 
 Tokenizer = Callable[[str], list[str]]
@@ -740,11 +743,16 @@ def _get_retriever() -> BM25Retriever:
     """
     global _default
     if _default is None:
-        from regrag.retrieval.presets import load_or_build  # 避免循環 import
+        from regrag.retrieval.presets import DEFAULT_EXPANSIONS, load_or_build  # 避免循環 import
 
         path = os.environ.get(CHUNKS_ENV)
         chunks = load_chunks(path) if path else load_chunks()
-        _default = load_or_build("bm25", chunks, os.environ.get(INDEX_ENV, DEFAULT_INDEX_DIR))
+        _default = load_or_build(
+            "bm25",
+            chunks,
+            os.environ.get(INDEX_ENV, DEFAULT_INDEX_DIR),
+            expansions=os.environ.get(EXPANSIONS_ENV, DEFAULT_EXPANSIONS),
+        )
     return _default
 
 

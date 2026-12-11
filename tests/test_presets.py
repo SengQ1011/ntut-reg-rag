@@ -83,6 +83,30 @@ def test_default_search_uses_bm25_preset(monkeypatch, tmp_path):
         bm25.set_retriever(None)
 
 
+def test_default_search_reads_expansions_from_env(monkeypatch, tmp_path):
+    monkeypatch.setenv(bm25.CHUNKS_ENV, str(FIX / "chunks.jsonl"))
+    monkeypatch.setenv(bm25.INDEX_ENV, str(tmp_path))
+    monkeypatch.setenv(bm25.EXPANSIONS_ENV, str(EXPANSIONS))
+    bm25.set_retriever(None)
+    try:
+        # 「退學」只出現在假問法裡；沒讀到 REGRAG_EXPANSIONS 指定的檔就不會排第一
+        assert bm25.search("退學", k=1).hits[0].chunk_id == "fake-xueze#art1"
+    finally:
+        bm25.set_retriever(None)
+
+
+def test_default_search_missing_expansions_file_raises(monkeypatch, tmp_path):
+    monkeypatch.setenv(bm25.CHUNKS_ENV, str(FIX / "chunks.jsonl"))
+    monkeypatch.setenv(bm25.INDEX_ENV, str(tmp_path))
+    monkeypatch.setenv(bm25.EXPANSIONS_ENV, str(tmp_path / "missing.jsonl"))
+    bm25.set_retriever(None)
+    try:
+        with pytest.raises(FileNotFoundError):
+            bm25.search("退學", k=1)
+    finally:
+        bm25.set_retriever(None)
+
+
 # ---- 篇章名（chapter）進索引 ----
 
 

@@ -58,14 +58,42 @@ def test_ranks_are_consecutive(retriever, queries):
     assert [int(line.split()[3]) for line in lines] == list(range(1, len(lines) + 1))
 
 
-def test_build_index_script(tmp_path):
+def test_build_index_script(tmp_path, capsys):
     _script("build_index").main(
-        ["--chunks", str(FIX / "chunks.jsonl"), "--index-dir", str(tmp_path)]
+        [
+            "--chunks",
+            str(FIX / "chunks.jsonl"),
+            "--index-dir",
+            str(tmp_path),
+            "--expansions",
+            str(FIX / "expansions.jsonl"),
+        ]
     )
     for name in presets.PRESET_NAMES:
         data = json.loads((tmp_path / f"{name}.json").read_text(encoding="utf-8"))
         assert data["preset"] == name
         assert data["chunk_ids"] == ["fake-xueze#art1", "fake-xuanke#art3"]
+    assert "注意" not in capsys.readouterr().out  # 問法和 chunks 一一對應，不提醒
+    loaded = presets.load_index(
+        "bm25", load_chunks(FIX / "chunks.jsonl"), tmp_path, expansions=FIX / "expansions.jsonl"
+    )
+    assert loaded is not None  # 存檔用的問法檔和載入時一致
+
+
+def test_build_index_script_warns_on_missing_or_stale_expansions(tmp_path, capsys):
+    stale = tmp_path / "expansions.jsonl"
+    stale.write_text(
+        '{"chunk_id": "fake-xueze#art1", "queries": ["會不會被退學"], "text_hash": "oldhash"}\n',
+        encoding="utf-8",
+    )
+    argv = ["--chunks", str(FIX / "chunks.jsonl"), "--index-dir", str(tmp_path)]
+    _script("build_index").main([*argv, "--expansions", str(stale)])
+    out = capsys.readouterr().out
+    assert "缺少問法 1 條" in out
+    assert "條文內容已變更 1 條" in out
+    # 只建 baseline 時不讀問法檔，也不提醒
+    _script("build_index").main([*argv, "--expansions", str(stale), "--preset", "baseline"])
+    assert "注意" not in capsys.readouterr().out
 
 
 def test_run_retrieval_script(tmp_path):

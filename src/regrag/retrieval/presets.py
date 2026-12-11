@@ -6,9 +6,10 @@
   search() 預設用這個。
 - bm25-noexp：bm25 不加問法，也就是 #29 的正式版。消融實驗的比較基準，各變體都以它為底。
 - baseline：kickoff 規定的對照組。漢字單字切分、不加詞庫、只索引條文內容。
-- bm25-exp（等同 bm25）、bm25-title、bm25-exp-title、bm25-maxp、bm25-rrf、bm25f、bm25f-exp、
-  bm25f-exp-rrf、bm25-prf、bm25-unigram、bm25-fold：消融實驗變體。列在 ABLATION_NAMES，
-  不在 PRESET_NAMES 裡，build_index.py 與 run_retrieval.py 的預設不受影響。
+- bm25-exp（問法都沒過期時等同 bm25；它不略過過期問法）、bm25-title、bm25-exp-title、
+  bm25-maxp、bm25-rrf、bm25f、bm25f-exp、bm25f-exp-rrf、bm25-prf、bm25-unigram、bm25-fold：
+  消融實驗變體。列在 ABLATION_NAMES，不在 PRESET_NAMES 裡，
+  build_index.py 與 run_retrieval.py 的預設不受影響。
 
 索引存成 JSON（index/{preset}.json），附「指紋」：索引用的文字（條文＋篇章名）、詞庫內容、
 斷詞設定與斷詞版本（bm25.TOKENIZER_VERSION）、k1、b
@@ -274,14 +275,12 @@ def save_index(
     避免把 A 設定建的索引存成 B 設定的檔名（指紋只看名稱，對不出來）。
     """
     _require_indexable(name)
-    retriever = build(name, chunks, k1, b, expansions=expansions)
-    assert isinstance(retriever, BM25Retriever)
+    p = make_preset(name, expansions=expansions)  # 只建一次，問法檔只讀一次
+    retriever = _plain_retriever(p, chunks, k1, b)
     data = {
         "format": INDEX_FORMAT,
         "preset": name,
-        "fingerprint": fingerprint(
-            make_preset(name, expansions=expansions), retriever.chunks, k1, b
-        ),
+        "fingerprint": fingerprint(p, retriever.chunks, k1, b),
         "chunk_ids": [c.chunk_id for c in retriever.chunks],
         "doc_lens": retriever.index.doc_lens,
         "postings": retriever.index.postings,
@@ -304,7 +303,13 @@ def load_index(
     expansions: str | Path = DEFAULT_EXPANSIONS,
 ) -> InvertedIndex | None:
     """指紋相符才回傳索引；檔案不存在、不是 JSON、欄位不對或過期都回傳 None（由呼叫端重建）。"""
-    path = index_path(index_dir, name)
+    return _load_index(make_preset(name, expansions=expansions), chunks, index_dir, k1, b)
+
+
+def _load_index(
+    p: Preset, chunks: Sequence[Chunk], index_dir: str | Path, k1: float, b: float
+) -> InvertedIndex | None:
+    path = index_path(index_dir, p.name)
     if not path.exists():
         return None
     try:
@@ -313,9 +318,7 @@ def load_index(
         return None
     if not isinstance(data, dict):
         return None
-    if data.get("fingerprint") != fingerprint(
-        make_preset(name, expansions=expansions), chunks, k1, b
-    ):
+    if data.get("fingerprint") != fingerprint(p, chunks, k1, b):
         return None
     try:
         postings = {t: [(int(d), int(tf)) for d, tf in p] for t, p in data["postings"].items()}
@@ -337,12 +340,19 @@ def load_or_build(
     expansions: str | Path = DEFAULT_EXPANSIONS,
 ) -> BM25Retriever:
     _require_indexable(name)
-    p = make_preset(name, expansions=expansions)
-    index = (
-        load_index(name, chunks, index_dir, k1, b, expansions=expansions)
-        if index_dir is not None
-        else None
-    )
+    p = make_preset(name, expansions=expansions)  # 只建一次，問法檔只讀一次
+    index = _load_index(p, chunks, index_dir, k1, b) if index_dir is not None else None
+    return _plain_retriever(p, chunks, k1, b, index=index)
+
+
+def _plain_retriever(
+    p: Preset,
+    chunks: Sequence[Chunk],
+    k1: float,
+    b: float,
+    index: InvertedIndex | None = None,
+) -> BM25Retriever:
+    """可存索引的設定（bm25、bm25-noexp、baseline 與 _VARIANTS）都是單純的 BM25Retriever。"""
     return BM25Retriever(
         chunks,
         p.tokenizer,
