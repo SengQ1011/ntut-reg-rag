@@ -16,7 +16,7 @@ import argparse
 import json
 import math
 from collections import defaultdict
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import TypeVar
 
@@ -106,9 +106,10 @@ def recall_at_k(ranking: list[str], relevant: dict[str, int], k: int = 5) -> flo
     return found / len(relevant)
 
 
-def reciprocal_rank(ranking: list[str], relevant: dict[str, int]) -> float:
-    """第一筆相關條文名次的倒數；整份 run 都沒有就是 0。"""
-    for i, chunk_id in enumerate(ranking, start=1):
+def reciprocal_rank(ranking: list[str], relevant: dict[str, int], k: int | None = None) -> float:
+    """第一筆相關條文名次的倒數；整份 run（或前 k 筆）都沒有就是 0。"""
+    items = ranking if k is None else ranking[:k]
+    for i, chunk_id in enumerate(items, start=1):
         if chunk_id in relevant:
             return 1 / i
     return 0.0
@@ -121,25 +122,43 @@ def ndcg_at_k(ranking: list[str], relevant: dict[str, int], k: int = 10) -> floa
     return _dcg(gains) / _dcg(ideal)
 
 
-def evaluate(run: Run, qrels: Qrels) -> dict[str, dict[str, float]]:
+def _score_metric(ranking: list[str], relevant: dict[str, int], metric: str) -> float:
+    if metric == "mrr":
+        return reciprocal_rank(ranking, relevant)
+    if "@" in metric:
+        kind, k_text = metric.split("@", 1)
+        if k_text.isdigit() and int(k_text) >= 1:
+            k = int(k_text)
+            if kind == "recall":
+                return recall_at_k(ranking, relevant, k)
+            if kind == "mrr":
+                return reciprocal_rank(ranking, relevant, k)
+            if kind == "ndcg":
+                return ndcg_at_k(ranking, relevant, k)
+    raise ValueError(f"不支援的指標名稱：{metric!r}")
+
+
+def evaluate(
+    run: Run, qrels: Qrels, *, metrics: Sequence[str] = METRICS
+) -> dict[str, dict[str, float]]:
     """回傳 qid → {指標: 值}，涵蓋 qrels 的每一題。"""
     scores: dict[str, dict[str, float]] = {}
     for qid, relevant in qrels.items():
         ranking = run.get(qid, [])
-        scores[qid] = {
-            "recall@5": recall_at_k(ranking, relevant, 5),
-            "mrr": reciprocal_rank(ranking, relevant),
-            "ndcg@10": ndcg_at_k(ranking, relevant, 10),
-        }
+        scores[qid] = {m: _score_metric(ranking, relevant, m) for m in metrics}
     return scores
 
 
-def mean_scores(per_query: dict[str, dict[str, float]]) -> dict[str, float]:
+def mean_scores(
+    per_query: Mapping[str, Mapping[str, float]],
+    *,
+    metrics: Sequence[str] = METRICS,
+) -> dict[str, float]:
     """各指標對題目取平均。沒有題目時丟 ValueError，不回傳 0 以免誤導。"""
     if not per_query:
         raise ValueError("qrels 沒有任何可評估的題目")
     n = len(per_query)
-    return {m: sum(s[m] for s in per_query.values()) / n for m in METRICS}
+    return {m: sum(s[m] for s in per_query.values()) / n for m in metrics}
 
 
 def main(argv: list[str] | None = None) -> int:
