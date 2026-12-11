@@ -1,14 +1,14 @@
 """/ask/stream 的 SSE 內容：answer_steps 每交出一步就送一個事件。
 
 事件格式（每個事件一行 data，JSON）：
-- retrieval：{"request_id", "retrieval": RetrievalResult}
+- retrieval：{"request_id", "retrieval": RetrievalResult, "programs": [這題篩成的學制]}
 - answer：   {"request_id", "answer": Answer}
 - clarify：  {"request_id", "options": [學制, ...]}；要先問學制，不會再有 answer
 - error：    {"request_id", "status", "detail", "retryable"}；status 沿用 /ask 的 HTTP 狀態意義
 """
 
 import json
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -38,7 +38,10 @@ def format_sse(event: str, data: Mapping[str, Any]) -> str:
 
 
 def stream_answer(
-    steps: Iterator[Step], request_id: str, on_done: Callable[[Outcome], None]
+    steps: Iterator[Step],
+    request_id: str,
+    on_done: Callable[[Outcome], None],
+    programs: Sequence[str] = (),
 ) -> Iterator[str]:
     """把 steps 轉成 SSE 文字。on_done 剛好被呼叫一次，連線提早關掉也算（status 499）。
 
@@ -57,7 +60,11 @@ def stream_answer(
         for step in steps:
             if isinstance(step, RetrievalResult):
                 retrieval = step
-                payload = {"request_id": request_id, "retrieval": step.model_dump(mode="json")}
+                payload = {
+                    "request_id": request_id,
+                    "retrieval": step.model_dump(mode="json"),
+                    "programs": list(programs),
+                }
                 yield format_sse("retrieval", payload)
             elif isinstance(step, Clarification):
                 yield format_sse(

@@ -1,10 +1,11 @@
-import { useId, useState, type FormEvent, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { Copy, ThumbsDown, ThumbsUp } from 'lucide-react'
 
 import { sendFeedback } from '@/api/client'
 import { FEEDBACK_LIMITS, type FeedbackReason, type FeedbackRequest } from '@/api/types'
 import { Expandable } from '@/components/Expandable'
 import { copyText } from '@/lib/clipboard'
+import { prefersReducedMotion } from '@/lib/motion'
 
 /** 原因依回答類型分開：答了的可能答錯、引錯或不該答；拒答的可能其實該答 */
 const ANSWERED_REASONS: [FeedbackReason, string][] = [
@@ -21,6 +22,8 @@ const REFUSED_REASONS: [FeedbackReason, string][] = [
 const THANKS_UP = '感謝回饋'
 const THANKS_DOWN = '感謝回饋，我們會參考改進'
 const SEND_FAILED = '回饋沒有送出，請再試一次'
+/** 等展開動畫（styles/motion.css 的 .xw.on）結束，高度確定了才捲得準 */
+const EXPAND_MS = 260
 
 interface FeedbackProps {
   /** 被評分那次回答的 X-Request-ID */
@@ -37,6 +40,19 @@ export function Feedback({ requestId, refused, answerText, onToast }: FeedbackPr
   const [sending, setSending] = useState(false)
   const [sent, setSent] = useState<FeedbackRequest['rating'] | null>(null)
   const locked = sending || sent !== null
+  const formRef = useRef<HTMLDivElement>(null)
+
+  // 最後一則回答的表單會展開在底部輸入框後面，要捲出來
+  useEffect(() => {
+    if (!askingWhy) return
+    const still = prefersReducedMotion()
+    const timer = window.setTimeout(
+      () =>
+        formRef.current?.scrollIntoView({ block: 'nearest', behavior: still ? 'auto' : 'smooth' }),
+      still ? 0 : EXPAND_MS,
+    )
+    return () => window.clearTimeout(timer)
+  }, [askingWhy])
 
   const send = async (request: FeedbackRequest) => {
     setSending(true)
@@ -79,16 +95,19 @@ export function Feedback({ requestId, refused, answerText, onToast }: FeedbackPr
           <ThumbsDown size={16} aria-hidden="true" />
         </ActionButton>
       </div>
+      {/* 下方留白要大於輸入框的高度，和 App 裡 main 的 padding-bottom 一樣 */}
       {sent === null && (
-        <Expandable open={askingWhy}>
-          <WhyForm
-            reasons={refused ? REFUSED_REASONS : ANSWERED_REASONS}
-            sending={sending}
-            onSubmit={(reason, comment) =>
-              void send({ request_id: requestId, rating: 'down', reason, comment })
-            }
-          />
-        </Expandable>
+        <div ref={formRef} className="scroll-mb-[156px] mobile:scroll-mb-[168px]">
+          <Expandable open={askingWhy}>
+            <WhyForm
+              reasons={refused ? REFUSED_REASONS : ANSWERED_REASONS}
+              sending={sending}
+              onSubmit={(reason, comment) =>
+                void send({ request_id: requestId, rating: 'down', reason, comment })
+              }
+            />
+          </Expandable>
+        </div>
       )}
     </div>
   )

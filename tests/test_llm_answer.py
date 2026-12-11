@@ -11,7 +11,7 @@ from regrag import llm
 from regrag import retrieval as retrieval_module
 from regrag.llm import backends
 from regrag.llm.parsing import LLMOutputError
-from regrag.llm.programs import PROGRAMS, Clarification
+from regrag.llm.programs import Clarification
 from regrag.schemas import Answer, RetrievalResult
 
 REPLY = '{"answer": "應予輔導。", "citations": [1], "refused": false}'
@@ -178,24 +178,36 @@ def mixed(fake_chunks, make_retrieval) -> RetrievalResult:
     return make_retrieval("每學期最多修幾學分？", [grad, fake_chunks[1], five, undergrad])
 
 
-def test_mixed_programs_ask_instead_of_answering(patch, mixed, monkeypatch: pytest.MonkeyPatch):
+def test_mixed_programs_answer_without_asking(patch, mixed):
+    """問題沒寫學制也沒有預設：不看檢索結果猜要不要問。"""
     rec = patch(mixed)
-    llm_spy = CountingLLM()
-    monkeypatch.setattr(backends, "make_client", lambda backend: llm_spy)
 
-    steps = list(llm.answer_steps(mixed.query, k=3, clarify=True))
+    first, last = llm.answer_steps(mixed.query, k=3, clarify=True)
 
-    assert steps[0] == mixed
-    assert steps[1] == Clarification(PROGRAMS)
-    assert len(steps) == 2
-    assert llm_spy.prompts == []  # 反問不呼叫 LLM
+    assert first == mixed
+    assert isinstance(last, Answer)
     assert rec.search_calls == [(mixed.query, 3)]
 
 
-def test_without_clarify_mixed_programs_still_answer(patch, mixed):
-    """answer() 的行為不變：④ 的端到端評估不會被反問打斷。"""
+def test_default_program_filters_without_prefix(patch, mixed):
+    rec = patch(mixed)
+
+    first, last = llm.answer_steps(mixed.query, k=2, default_program="大學部", clarify=True)
+
+    assert rec.search_calls == [(mixed.query, llm.PROGRAM_POOL_K)]
+    assert [h.chunk_id for h in first.hits] == ["fake-xuanke#art3", "fake-xueze#undergrad"]
+    assert last.query == mixed.query
+
+
+def test_ambiguous_keyword_asks_without_calling_llm(patch, mixed, monkeypatch: pytest.MonkeyPatch):
     patch(mixed)
-    assert isinstance(llm.answer(mixed.query, k=3), Answer)
+    llm_spy = CountingLLM()
+    monkeypatch.setattr(backends, "make_client", lambda backend: llm_spy)
+
+    *_, last = llm.answer_steps("研究生最多修幾學分？", clarify=True)
+
+    assert isinstance(last, Clarification)
+    assert llm_spy.prompts == []
 
 
 def test_ambiguous_keyword_asks_with_matching_options(patch, retrieval):
@@ -209,8 +221,7 @@ def test_chosen_program_filters_from_bigger_pool(patch, mixed):
 
     first, last = llm.answer_steps(mixed.query, k=2, program="大學部", clarify=True)
 
-    # 學制名稱加在問題前面再檢索；交給模型的問題也帶著它
-    assert rec.search_calls == [(f"大學部 {mixed.query}", llm.PROGRAM_POOL_K)]
+    assert rec.search_calls == [(mixed.query, llm.PROGRAM_POOL_K)]
     assert [h.chunk_id for h in first.hits] == ["fake-xuanke#art3", "fake-xueze#undergrad"]
     assert [h.rank for h in first.hits] == [1, 2]
     assert isinstance(last, Answer)
@@ -230,3 +241,51 @@ def test_all_programs_answers_without_filter(patch, mixed):
     assert rec.search_calls == [(mixed.query, 4)]
     assert first == mixed
     assert isinstance(last, Answer)
+
+
+def test_filtered_answer_tells_llm_the_program(patch, mixed, monkeypatch: pytest.MonkeyPatch):
+    patch(mixed)
+    llm_spy = CountingLLM()
+    monkeypatch.setattr(backends, "make_client", lambda backend: llm_spy)
+
+    *_, last = llm.answer_steps(mixed.query, default_program="大學部", clarify=True)
+
+    assert "## 提問者的學制\n大學部\n" in llm_spy.prompts[0]
+    assert last.query == mixed.query  # 學制不混進問題本身
+
+
+@pytest.mark.parametrize(("program", "referrer"), [("研究所", "art70"), ("碩士在職專班", "art84")])
+@pytest.mark.parametrize("query", ["最多可以休學幾年？", "研究生最多可以休學幾年？"])
+def test_graduate_gets_borrowed_article_with_the_one_referring_to_it(
+    fake_chunks,
+    make_retrieval,
+    monkeypatch: pytest.MonkeyPatch,
+    query: str,
+    program: str,
+    referrer: str,
+):
+    """被比照的大學部條文要連同「比照」那條排在前面。
+
+    「研究生」這種模糊說法會加學制名稱再檢索，被比照的條文可能排不進前 k，要用原問題找回來。
+    """
+
+    def chunk(name: str, chapter: str):
+        chunk_id = f"ntut-academic-regulations#{name}"
+        return fake_chunks[0].model_copy(update={"chunk_id": chunk_id, "chapter": chapter})
+
+    part = GRAD if program == "研究所" else "第五篇 進修部研究所碩士在職專班"
+    own = [chunk(name, part) for name in ("own1", "own2")]
+    leave = chunk("art37", UNDERGRAD)
+    refers = chunk(referrer, part)
+    results = {
+        f"{program} {query}": make_retrieval(query, [*own, refers, leave]),
+        query: make_retrieval(query, [leave, *own, refers]),
+    }
+    monkeypatch.setattr(retrieval_module, "search", lambda q, k=10: results[q])
+    monkeypatch.setattr(backends, "make_client", lambda backend: FakeLLM())
+
+    first, _ = llm.answer_steps(query, k=3, program=program)
+
+    expected = [refers.chunk_id, leave.chunk_id, own[0].chunk_id]
+    assert [h.chunk.chunk_id for h in first.hits] == expected
+    assert [h.rank for h in first.hits] == [1, 2, 3]

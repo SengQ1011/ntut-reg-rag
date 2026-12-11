@@ -1,5 +1,7 @@
 """組 prompt。條文依檢索 rank 標成 [1]、[2]…，LLM 引用時只回編號。"""
 
+from collections.abc import Sequence
+
 from regrag.schemas import Hit
 
 _INSTRUCTION = "你是國立臺北科技大學的校規問答助理。只能根據下面提供的條文回答問題。"
@@ -29,12 +31,29 @@ def _format_article(number: int, hit: Hit, include_chapter: bool) -> str:
     return f"{header}\n{c.text}"
 
 
-def build_prompt(query: str, hits: list[Hit], *, include_chapter: bool = True) -> str:
+def _asker_section(programs: Sequence[str]) -> str:
+    if not programs:
+        return ""
+    return (
+        f"## 提問者的學制\n{'、'.join(programs)}\n"
+        "只回答這個學制適用的規定。條文同時寫了其他學制時，其他學制的部分不要寫進 answer。\n\n"
+    )
+
+
+def build_prompt(
+    query: str,
+    hits: list[Hit],
+    *,
+    include_chapter: bool = True,
+    programs: Sequence[str] = (),
+) -> str:
     """條文原文照放、不改字；編號從 1 開始，順序同 hits。
 
     include_chapter=False 時不放篇章名，給「有無 chapter」的端到端比較用。
+    programs：提問者的學制；空的就不寫這一段。
     """
     articles = "\n\n".join(
         _format_article(i, hit, include_chapter) for i, hit in enumerate(hits, start=1)
     )
-    return f"{_INSTRUCTION}\n\n## 條文\n{articles}\n\n## 問題\n{query}\n\n{_RULES}"
+    asker = _asker_section(programs)
+    return f"{_INSTRUCTION}\n\n## 條文\n{articles}\n\n{asker}## 問題\n{query}\n\n{_RULES}"
