@@ -9,6 +9,7 @@
   | 共用資料 | 負責 | 入口 |
   |---|---|---|
   | `Chunk`（data/chunks.jsonl） | ① | `regrag.ingest.load_chunks(path) -> list[Chunk]` |
+  | doc2query 問法（data/expansions.jsonl） | ① | `regrag.ingest.load_expansions(path) -> dict[str, list[str]]`；建索引用 `regrag.ingest.load_query_lookup(path)`，條文修訂後（`text_hash` 不符）不回傳舊問法 |
   | 法規快照紀錄（data/manifest.csv） | ① | `regrag.ingest.load_latest_main_snapshots(manifest_path) -> dict[str, SnapshotRecord]`：每部法規最新的本文快照，抓取日期看 `fetched_at` |
   | doc2query 問法（data/expansions.jsonl） | ① | `regrag.ingest.load_expansions(path) -> dict[str, list[str]]` |
   | `RetrievalResult` | ② | `regrag.retrieval.search(query, k=10) -> RetrievalResult` |

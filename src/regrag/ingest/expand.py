@@ -165,6 +165,24 @@ def load_expansions(path: str | Path) -> dict[str, list[str]]:
     return {cid: rec.queries for cid, rec in load_expansion_records(path).items()}
 
 
+def load_query_lookup(path: str | Path) -> Callable[[Chunk], list[str]]:
+    """讀 expansions.jsonl，回傳「條文 → 問法」的查詢函式，給檢索建索引用。
+
+    條文修訂後（text_hash 和現在的條文不符）回傳空串列，不用舊條文的問法；
+    沒有紀錄的條文也回傳空串列。沒記 text_hash 的舊紀錄照用。
+    檔案不存在時丟 FileNotFoundError。
+    """
+    records = load_expansion_records(path)
+
+    def lookup(chunk: Chunk) -> list[str]:
+        rec = records.get(chunk.chunk_id)
+        if rec is None or (rec.text_hash is not None and rec.text_hash != chunk_text_hash(chunk)):
+            return []
+        return list(rec.queries)
+
+    return lookup
+
+
 def _is_fresh(chunk: Chunk, entry: list[str] | ExpansionRecord, prompt_version: str) -> bool:
     """沒記錄的欄位（舊檔）視為相符，與 check_coverage 的判斷一致；有記錄才比對。"""
     if not isinstance(entry, ExpansionRecord):

@@ -103,7 +103,7 @@ def test_report_with_qrels(tmp_path, capsys):
 
 def test_report_always_runs_baseline_for_comparison(tmp_path, capsys):
     run_ablation.main(_args(tmp_path, "--config", "bm25-title", "--qrels", str(FIX / "dev.qrels")))
-    assert sorted(p.name for p in tmp_path.iterdir()) == ["bm25-title.trec", "bm25.trec"]
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["bm25-noexp.trec", "bm25-title.trec"]
 
 
 def test_report_rejects_mismatched_qrels(tmp_path):

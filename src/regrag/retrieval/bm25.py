@@ -58,16 +58,21 @@ def chapter_and_text(chunk: Chunk) -> str:
 
 
 def make_doc_text(
-    *, title: bool = False, expansions: Mapping[str, Sequence[str]] | None = None
+    *,
+    title: bool = False,
+    expansions: Mapping[str, Sequence[str]] | Callable[[Chunk], Sequence[str]] | None = None,
 ) -> DocText:
-    """以 chapter_and_text 為底，選擇性加入法規名稱與 doc2query 問法（消融實驗用）。
+    """以 chapter_and_text 為底，選擇性加入法規名稱與 doc2query 問法。
     各部分用空白隔開，斷詞不會產生跨部分的兩字詞。expansions 沒有的條文不加問法。
+    expansions 可以是 {chunk_id: 問法} 或 ① 的 load_query_lookup 回傳的函式（會略過過期問法）。
     """
 
     def doc_text(chunk: Chunk) -> str:
         parts = [chunk.doc_title] if title else []
         parts.append(chapter_and_text(chunk))
-        if expansions is not None:
+        if callable(expansions):
+            parts.extend(expansions(chunk))
+        elif expansions is not None:
             parts.extend(expansions.get(chunk.chunk_id, ()))
         return " ".join(parts)
 
