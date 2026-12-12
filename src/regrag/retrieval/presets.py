@@ -8,6 +8,8 @@
 - bm25-exp、bm25-title、bm25-exp-title、bm25-maxp、bm25-rrf、bm25f、bm25f-exp、
   bm25f-exp-rrf、bm25-prf、bm25-unigram、bm25-fold：消融實驗變體。列在 ABLATION_NAMES，
   不在 PRESET_NAMES 裡，build_index.py 與 run_retrieval.py 的預設不受影響。
+- bm25-exp-rerank、bm25-exp-rerank-rrf：重排消融變體，列在 RERANK_VARIANTS，
+  需另外指定（不進 PRESET_NAMES 或預設 ABLATION_NAMES）。
 
 索引存成 JSON（index/{preset}.json），附「指紋」：索引用的文字（條文＋篇章名）、詞庫內容、
 斷詞設定與斷詞版本（bm25.TOKENIZER_VERSION）、k1、b
@@ -49,6 +51,13 @@ from regrag.retrieval.lexicon import (
     make_query_rewriter,
     make_tokenizer,
 )
+from regrag.retrieval.rerank import (
+    DEFAULT_RERANK_TOP_N,
+    DEFAULT_RRF_K,
+    RerankRetriever,
+    RerankScorer,
+    make_cross_encoder_scorer,
+)
 from regrag.schemas import Chunk
 
 INDEX_FORMAT = 1
@@ -71,10 +80,14 @@ _EXTRA_VARIANTS = (
     "bm25-unigram",
     "bm25-fold",
 )
-EXPANSION_VARIANTS = frozenset({"bm25-exp", "bm25-exp-title", "bm25f-exp", "bm25f-exp-rrf"})
+# 重排變體需額外指定，不放進預設清單
+RERANK_VARIANTS = ("bm25-exp-rerank", "bm25-exp-rerank-rrf")
+EXPANSION_VARIANTS = frozenset(
+    {"bm25-exp", "bm25-exp-title", "bm25f-exp", "bm25f-exp-rrf", *RERANK_VARIANTS}
+)
 _BM25F_VARIANTS = frozenset({"bm25f", "bm25f-exp", "bm25f-exp-rrf"})
-_NON_INDEXABLE = frozenset(_EXTRA_VARIANTS)
-# 消融實驗的設定；第一個是比較基準
+_NON_INDEXABLE = frozenset((*_EXTRA_VARIANTS, *RERANK_VARIANTS))
+# 消融實驗的預設設定（不含需要載入模型的重排變體）；第一個是比較基準
 ABLATION_NAMES = ("bm25", *_VARIANTS, *_EXTRA_VARIANTS)
 
 Retriever = (
@@ -84,6 +97,7 @@ Retriever = (
     | BM25FRetriever
     | PRFRetriever
     | FoldRetriever
+    | RerankRetriever
 )
 
 
@@ -179,7 +193,20 @@ def build(
     expansions: str | Path = DEFAULT_EXPANSIONS,
     weights: Mapping[str, float] | None = None,
     b_map: Mapping[str, float] | None = None,
+    scorer: RerankScorer | None = None,
+    rerank_top_n: int = DEFAULT_RERANK_TOP_N,
+    device: str = "auto",
 ) -> Retriever:
+    if name in RERANK_VARIANTS:
+        base_ret = build("bm25-exp", chunks, k1, b, expansions=expansions)
+        active_scorer = scorer if scorer is not None else make_cross_encoder_scorer(device=device)
+        rrf_k = DEFAULT_RRF_K if name == "bm25-exp-rerank-rrf" else None
+        return RerankRetriever(
+            base_ret,
+            active_scorer,
+            top_n=rerank_top_n,
+            rrf_k=rrf_k,
+        )
     if name in _BM25F_VARIANTS:
         _validate_bm25f_fields(name, weights, b_map)
         base = make_preset("bm25")
