@@ -158,3 +158,24 @@ def test_select_two_fold_uses_opposite_fold_and_prefers_default_on_tie():
     }
     _, (t_odd, t_even, t_all) = run_ablation.select_two_fold(tied, ["dev-001", "dev-002"])
     assert (t_odd, t_even, t_all) == ((1.0, 1.0), (1.0, 1.0), (1.0, 1.0))
+
+
+def test_report_compares_rerank_against_bm25_exp():
+    def _row(r5: float) -> dict[str, float]:
+        return {
+            "recall@5": r5,
+            "recall@10": r5,
+            "recall@20": r5,
+            "recall@50": r5,
+            "mrr@10": r5,
+            "ndcg@10": r5,
+        }
+
+    results = {
+        "bm25": {"dev-001": _row(0.0)},
+        "bm25-exp": {"dev-001": _row(1.0)},
+        "bm25-exp-rerank": {"dev-001": _row(0.5)},
+    }
+    text = run_ablation.report(results)
+    assert "bm25-exp-rerank 相對 bm25-exp（recall@5）" in text
+    assert "退步 1：dev-001" in text

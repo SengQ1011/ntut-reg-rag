@@ -1,12 +1,15 @@
-"""消融實驗：依設定名稱產生 run 檔，給 --qrels 時一併和 bm25 比較。
+"""消融實驗：依設定名稱產生 run 檔，給 --qrels 時一併和基準比較。
 
 用法：
   uv run python scripts/run_ablation.py
   uv run python scripts/run_ablation.py --qrels eval/dev.qrels
   uv run python scripts/run_ablation.py --config bm25-exp --qrels eval/dev.qrels
+  uv run --extra rerank python scripts/run_ablation.py --config bm25-exp-rerank \
+    --qrels eval/dev.qrels
 
-設定名稱見 regrag.retrieval.presets.ABLATION_NAMES。正式數字要用 dev-v1 的 qrels
-（見 Note/plans/08-retrieval-data.md「消融實驗規則」）。
+設定名稱見 regrag.retrieval.presets.ABLATION_NAMES 與 RERANK_VARIANTS（bm25-exp-rerank、
+bm25-exp-rerank-rrf，需額外指定且以 bm25-exp 為比較基準）。正式數字要用 dev-v1 的 qrels
+（見 Note/plans/08-retrieval-data.md「消融實驗規則」與 Note/plans/10-rerank.md）。
 """
 
 import argparse
@@ -33,12 +36,15 @@ from regrag.retrieval.presets import (
     ABLATION_NAMES,
     DEFAULT_EXPANSIONS,
     EXPANSION_VARIANTS,
+    RERANK_VARIANTS,
     build,
 )
+from regrag.retrieval.rerank import DEFAULT_RERANK_TOP_N, make_cross_encoder_scorer
 from regrag.retrieval.runfile import run_queries, trec_lines, write_run
 from regrag.schemas import Chunk, DevQuery, RetrievalResult
 
 BASELINE = ABLATION_NAMES[0]
+RERANK_BASELINE = "bm25-exp"
 RUN_K = 50
 ABLATION_METRICS = ("recall@5", "recall@10", "recall@20", "recall@50", "mrr@10", "ndcg@10")
 BM25F_CV_GRID = (0.5, 1.0, 2.0)
@@ -98,10 +104,11 @@ def report(results: Mapping[str, PerQuery]) -> str:
         note = "  （樣本內，僅供對照）" if name == "bm25f-exp-full" else ""
         lines.append(name.ljust(16) + " ".join(vals) + note)
     for name, per_query in results.items():
-        if name == BASELINE:
+        ref = RERANK_BASELINE if name in RERANK_VARIANTS else BASELINE
+        if name == ref or ref not in results:
             continue
-        improved, regressed = compare(results[BASELINE], per_query)
-        lines.append(f"{name} 相對 {BASELINE}（recall@5）")
+        improved, regressed = compare(results[ref], per_query)
+        lines.append(f"{name} 相對 {ref}（recall@5）")
         lines.append(f"  進步 {len(improved)}：{' '.join(improved)}")
         lines.append(f"  退步 {len(regressed)}：{' '.join(regressed)}")
     return "\n".join(lines)
@@ -203,10 +210,27 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--queries", default="eval/dev.jsonl")
     ap.add_argument("--expansions", default=DEFAULT_EXPANSIONS)
     ap.add_argument("--out-dir", type=Path, default=Path("eval/runs/ablation"))
-    ap.add_argument("--config", nargs="+", default=list(ABLATION_NAMES), choices=ABLATION_NAMES)
-    ap.add_argument("--qrels", help="給了就算指標並和 bm25 比較（會一併跑 bm25）")
+    ap.add_argument(
+        "--config",
+        nargs="+",
+        default=list(ABLATION_NAMES),
+        choices=(*ABLATION_NAMES, *RERANK_VARIANTS),
+    )
+    ap.add_argument("--qrels", help="給了就算指標並和基準比較（重排變體用 bm25-exp）")
     ap.add_argument(
         "--bm25f-cv", action="store_true", help="搭配 --qrels 加跑 bm25f-exp 2-fold 權重選擇"
+    )
+    ap.add_argument(
+        "--device",
+        default="auto",
+        choices=("auto", "cpu", "cuda"),
+        help="重排模型執行裝置（僅 RERANK_VARIANTS 使用；auto 在有 CUDA 時用 fp16）",
+    )
+    ap.add_argument(
+        "--rerank-top-n",
+        type=int,
+        default=DEFAULT_RERANK_TOP_N,
+        help="重排取底層前 N 筆候選（僅 RERANK_VARIANTS 使用）",
     )
     args = ap.parse_args(argv)
     if args.bm25f_cv and not args.qrels:
@@ -220,13 +244,35 @@ def main(argv: list[str] | None = None) -> None:
         if problems:
             raise SystemExit("qrels 與 dev set／chunks 對不上：\n" + "\n".join(problems))
 
-    names = list(dict.fromkeys([BASELINE, *args.config] if qrels is not None else args.config))
+    prefixes: list[str] = []
+    if qrels is not None:
+        has_rerank = any(name in RERANK_VARIANTS for name in args.config)
+        has_non_rerank = any(name not in RERANK_VARIANTS for name in args.config)
+        if has_non_rerank or args.bm25f_cv:
+            prefixes.append(BASELINE)
+        if has_rerank:
+            prefixes.append(RERANK_BASELINE)
+    names = list(dict.fromkeys([*prefixes, *args.config]))
     if args.bm25f_cv or any(name in EXPANSION_VARIANTS for name in names):
         check_coverage(chunks, load_expansion_records(args.expansions))
 
+    shared_scorer = (
+        make_cross_encoder_scorer(device=args.device)
+        if any(name in RERANK_VARIANTS for name in names)
+        else None
+    )
     results: dict[str, PerQuery] = {}
     for name in names:
-        retriever = build(name, chunks, expansions=args.expansions)
+        if name in RERANK_VARIANTS:
+            retriever = build(
+                name,
+                chunks,
+                expansions=args.expansions,
+                scorer=shared_scorer,
+                rerank_top_n=args.rerank_top_n,
+            )
+        else:
+            retriever = build(name, chunks, expansions=args.expansions)
         lines = run_queries(retriever, queries, name, RUN_K)
         path = write_run(lines, args.out_dir / f"{name}.trec")
         print(f"{name}: {len(lines)} 行 → {path}")
