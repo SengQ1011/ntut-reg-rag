@@ -59,7 +59,10 @@ dev set 在 11/26 凍結（tag `dev-v1`），之後才開始調參。先出題�
 
 ## 凍結之後
 - 發現標註錯誤可以修，但要記在 `eval/CHANGELOG.md`；不能因為「系統答不出來」就刪題。
-- 另外留 10–20 題放 `eval/holdout.jsonl`，最後跑一次當對照，調參時不拿它的分數來改系統。
+- 最後對照用的題目放 `eval/holdout.jsonl`，標註放 `eval/holdout.qrels`，調參時不拿它的分數來改系統。
+  - 共 58 題：48 題有解、10 題無解。第一批是 001–015，第二批是 016–058，分數要分批報告。
+  - 題目來源看 `source`：官方 FAQ（`faq`）、論壇（`forum`）、模擬提問（`self`，`note` 也有註明）。
+    模擬提問是模擬不同身分學生的問法，不是學生的真實提問，報告時要寫明。
 
 ## 回歸基準（eval/baseline.json）
 - CI 會跑 bm25 的 dev set run 檔，Recall@5 比 `eval/baseline.json` 掉超過 0.02 就失敗：

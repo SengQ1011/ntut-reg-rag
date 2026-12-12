@@ -5,3 +5,5 @@ data/manifest.csv text eol=lf
 # build 固定輸出 LF，換行轉換會讓 sha256 對不上
 data/chunks.jsonl text eol=lf
 data/expansions.jsonl text eol=lf
+eval/holdout.jsonl text eol=lf
+eval/holdout.qrels text eol=lf
