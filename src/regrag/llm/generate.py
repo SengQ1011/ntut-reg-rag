@@ -8,6 +8,7 @@ from collections.abc import Sequence
 from regrag.llm.client import LLMClient
 from regrag.llm.parsing import LLMOutputError, parse_llm_output
 from regrag.llm.prompt import build_prompt
+from regrag.llm.special_cases import special_cases_last
 from regrag.schemas import Answer, Chunk, Citation, Hit, RefusalReason, RetrievalResult
 
 logger = logging.getLogger(__name__)
@@ -28,6 +29,9 @@ def generate(
 ) -> Answer:
     """把檢索結果全部交給 LLM 回答，組成通過合約驗證的 Answer。
 
+    prompt 裡特例辦法排在最後（見 special_cases），引用編號照 prompt 的順序；
+    Answer.retrieval 仍是原本的檢索結果。
+
     取幾筆由 answer() 呼叫 search(k=...) 決定（合約保證 hits 最多 k 筆），這裡不再切。
     問題一律用 retrieval.query（② 原樣回傳呼叫端的查詢），避免 prompt 和 Answer 記的不一致。
 
@@ -40,7 +44,7 @@ def generate(
     include_chapter：prompt 是否帶篇章名，給「有無 chapter」的端到端比較用。
     programs：提問者的學制，寫進 prompt；不改 Answer.query。
     """
-    hits = retrieval.hits
+    hits = special_cases_last(retrieval.hits)
     if not hits:
         return _refuse(retrieval, llm.model, started_at, "no_hits")
 
