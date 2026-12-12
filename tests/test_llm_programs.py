@@ -1,19 +1,25 @@
 """regrag.llm.programs：學制判斷、篩選與要不要反問。"""
 
+from pathlib import Path
+
 import pytest
 
+from regrag.ingest import load_chunks
+from regrag.llm import programs as programs_module
 from regrag.llm.programs import (
     ALL_PROGRAMS,
     PROGRAMS,
     Plan,
+    applied_programs,
     keep_programs,
-    needs_clarification,
     ordered,
     plan_for,
     program_of,
     programs_in_query,
 )
-from regrag.schemas import Chunk
+from regrag.schemas import Chunk, Hit, RetrievalResult
+
+CHUNKS_PATH = Path(__file__).parent.parent / "data" / "chunks.jsonl"
 
 # 照學則原文：篇號後可能有多個空白，碩專的篇名是「進修部研究所碩士在職專班」
 CHAPTERS = {
@@ -94,16 +100,52 @@ def test_keep_programs_drops_other_programs_and_reranks(
     assert [h.rank for h in pool.hits] == [1, 2, 3, 4, 5]  # 原本的結果不動
 
 
-def test_needs_clarification_when_two_programs_in_hits(
-    fake_chunks: list[Chunk], make_retrieval
+def test_keep_programs_also_filters_documents_for_other_programs(
+    fake_chunks: list[Chunk], make_retrieval, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    grad = _chunk(fake_chunks[0], "grad", CHAPTERS["研究所"])
-    grad2 = _chunk(fake_chunks[0], "grad2", CHAPTERS["研究所"])
-    five = _chunk(fake_chunks[0], "five", CHAPTERS["五專部"])
+    monkeypatch.setitem(programs_module.DOC_PROGRAMS, "fake-grad", frozenset({"研究所"}))
+    grad_rule = fake_chunks[1].model_copy(update={"chunk_id": "fake-grad#a", "doc_id": "fake-grad"})
+    pool = make_retrieval("q", [grad_rule, fake_chunks[1]])
 
-    assert needs_clarification(make_retrieval("q", [grad, fake_chunks[1], five]).hits)
-    assert not needs_clarification(make_retrieval("q", [grad, grad2, fake_chunks[1]]).hits)
-    assert not needs_clarification(make_retrieval("q", fake_chunks).hits)
+    undergrad = keep_programs(pool, frozenset({"大學部"}), k=5)
+    grad = keep_programs(pool, frozenset({"研究所"}), k=5)
+
+    assert [h.chunk_id for h in undergrad.hits] == [fake_chunks[1].chunk_id]
+    assert [h.chunk_id for h in grad.hits] == ["fake-grad#a", fake_chunks[1].chunk_id]
+    # 反問規則只看學則的篇，辦法不算
+    assert program_of(grad_rule) is None
+
+
+_BEFORE_GRADUATE = {"大學部", "進修部四年制", "五專部"}
+
+
+@pytest.mark.parametrize(
+    ("doc_id", "programs"),
+    [
+        # 第 7 點限日間部全時就讀研究生
+        ("ntut-graduate-internship-research-course", {"研究所"}),
+        # 進修部（含碩專）、五專部各有自己的選課辦法
+        ("ntut-course-selection", {"大學部", "研究所"}),
+        ("ntut-delayed-major-declaration", {"大學部"}),
+        ("ntut-english-graduation-threshold-from-110-2", _BEFORE_GRADUATE),
+        ("ntut-early-graduation", _BEFORE_GRADUATE),
+        ("ntut-masters-prestudy", set(PROGRAMS)),  # 刻意不篩
+        ("ntut-admission-event-travel-subsidy", {"大學部", "五專部"}),
+        ("ntut-regional-study-abroad", {"大學部", "研究所"}),
+        ("ntut-skilled-student-competition-subsidy", {"大學部", "進修部四年制"}),
+        ("ntut-technical-talent-student-guidance", {"大學部", "進修部四年制"}),
+    ],
+)
+def test_document_programs_follow_applicable_students(doc_id: str, programs: set[str]) -> None:
+    assert programs_module.DOC_PROGRAMS.get(doc_id) == programs
+
+
+def test_every_collected_regulation_has_programs() -> None:
+    # 讀真資料：新收錄的法規要決定適用學制，全校通用也要寫出來
+    doc_ids = {chunk.doc_id for chunk in load_chunks(CHUNKS_PATH)}
+
+    assert sorted(doc_ids - programs_module.DOC_PROGRAMS.keys()) == []
+    assert sorted(programs_module.DOC_PROGRAMS.keys() - doc_ids) == []
 
 
 @pytest.mark.parametrize(
@@ -118,7 +160,9 @@ def test_needs_clarification_when_two_programs_in_hits(
         ),
         ("最多修幾學分？", None, False, Plan("最多修幾學分？")),
         ("大學部最多修幾學分？", None, False, Plan("大學部最多修幾學分？")),  # answer() 照舊
-        ("最多修幾學分？", None, True, Plan("最多修幾學分？", check_hits=True)),
+        ("最多修幾學分？", None, True, Plan("最多修幾學分？")),  # 不看檢索結果猜要不要問
+        # 手動選的學制：問題沒有模糊說法就不加前綴
+        ("最多修幾學分？", "大學部", True, Plan("最多修幾學分？", filter=frozenset({"大學部"}))),
         (
             "大學部最多修幾學分？",
             None,
@@ -135,3 +179,73 @@ def test_needs_clarification_when_two_programs_in_hits(
 )
 def test_plan_for(query: str, program, clarify: bool, plan: Plan) -> None:
     assert plan_for(query, program, clarify) == plan
+
+
+_GRAD = frozenset({"研究所", "碩士在職專班"})
+
+
+@pytest.mark.parametrize(
+    ("query", "default", "plan"),
+    [
+        # 問題沒寫學制：用記住的
+        ("最多修幾學分？", "大學部", Plan("最多修幾學分？", filter=frozenset({"大學部"}))),
+        ("最多修幾學分？", ALL_PROGRAMS, Plan("最多修幾學分？")),
+        # 問題寫了別的學制：以問題為準
+        ("五專可以休學幾年？", "大學部", Plan("五專可以休學幾年？", filter=frozenset({"五專部"}))),
+        # 說法模糊但記住的是其中之一：直接用，不問
+        (
+            "研究生最多修幾學分？",
+            "碩士在職專班",
+            Plan("碩士在職專班 研究生最多修幾學分？", filter=frozenset({"碩士在職專班"})),
+        ),
+        # 說法模糊又對不上：問，選項也列出自己的學制
+        ("研究生最多修幾學分？", "大學部", Plan("研究生最多修幾學分？", ask=_GRAD | {"大學部"})),
+        ("研究生最多修幾學分？", ALL_PROGRAMS, Plan("研究生最多修幾學分？", ask=_GRAD)),
+    ],
+)
+def test_plan_for_with_default_program(query: str, default, plan: Plan) -> None:
+    assert plan_for(query, None, True, default) == plan
+
+
+def test_default_program_still_applies_when_not_clarifying() -> None:
+    assert plan_for("最多修幾學分？", None, False, "大學部").filter == frozenset({"大學部"})
+    assert plan_for("研究生學分？", None, False, "大學部") == Plan("研究生學分？", filter=_GRAD)
+
+
+def test_manual_choice_beats_query_and_default() -> None:
+    plan = plan_for("五專可以休學幾年？", "大學部", True, "研究所")
+    assert plan.filter == frozenset({"大學部"})
+
+
+def test_applied_programs_lists_the_filter() -> None:
+    assert applied_programs("研究生學分？", default_program="研究所") == ["研究所"]
+    assert applied_programs("最多修幾學分？") == []
+    assert applied_programs("研究生學分？", default_program="大學部") == []  # 要先問
+
+
+def test_applied_programs_follows_clarify() -> None:
+    assert applied_programs("研究生學分？", default_program="大學部", clarify=False) == [
+        "研究所",
+        "碩士在職專班",
+    ]
+    assert applied_programs("五專部學分？", clarify=False) == []
+
+
+@pytest.mark.parametrize("program", ["研究所", "碩士在職專班"])
+def test_graduate_students_keep_articles_their_part_refers_to(program: str) -> None:
+    """學則第 70、84 條：研究生請假、休學、復學、違犯校規比照大學部的條文。"""
+    chunks = {c.chunk_id: c for c in load_chunks(CHUNKS_PATH)}
+    prefix = "ntut-academic-regulations#art"
+    borrowed = [chunks[f"{prefix}{n}"] for n in ("28", "32", "35", "37", "40", "41", "42")]
+    # 退學研究生有自己的第 71、85 條，大學部第 43 條不能套用
+    dropped = chunks[f"{prefix}43"]
+    hits = [
+        Hit(chunk_id=c.chunk_id, chunk=c, score=1.0, rank=i)
+        for i, c in enumerate([*borrowed, dropped], start=1)
+    ]
+    result = RetrievalResult(query="q", retriever="bm25", hits=hits, latency_ms=0)
+
+    kept = keep_programs(result, frozenset({program}), k=10)
+
+    assert [hit.chunk for hit in kept.hits] == borrowed
+    assert keep_programs(result, frozenset({"五專部"}), k=10).hits == []

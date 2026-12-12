@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useReducer, useRef } from 'react'
+import { useCallback, useEffect, useReducer, useRef, useState } from 'react'
 
 import { ApiError, askStream } from '@/api/client'
 import type { AskRequest, ProgramChoice } from '@/api/types'
+import { loadProgram, saveProgram } from '@/features/program/preference'
 import { newId } from '@/lib/id'
 
 import {
@@ -11,22 +12,25 @@ import {
   historyReducer,
   initialHistory,
   isInFlight,
-  type Turn,
 } from './historyState'
-import { loadHistory, saveHistory } from './storage'
+import { loadHistory, savedKey, saveHistory } from './storage'
 
 export type AskFn = typeof askStream
 
-/** 清除後可以復原的時間；到了才真的刪 localStorage */
+/** 清除後可以復原的時間。localStorage 當下就刪，復原靠記憶體裡那份 */
 export const UNDO_MS = 5000
 
 const UNEXPECTED = '系統發生錯誤，請稍後再試'
 
-const doneKey = (turns: Turn[]) =>
-  turns
-    .filter((turn) => turn.state.phase === 'done')
-    .map((turn) => turn.id)
-    .join(' ')
+/** 沒有的學制欄位就不帶 */
+function requestFor(
+  query: string,
+  k: number,
+  program: ProgramChoice | undefined,
+  fallback: ProgramChoice | null,
+): AskRequest {
+  return { query, k, ...(program && { program }), ...(fallback && { default_program: fallback }) }
+}
 
 /**
  * 整串對話。同一時間只跑一題：送出新問題會中止舊的請求，舊題留在清單裡標成已中止
@@ -38,15 +42,19 @@ export function useHistory(askFn: AskFn = askStream) {
   )
   const { turns, cleared, expandedTurnId } = state
   const controllerRef = useRef<AbortController | null>(null)
-  const savedKeyRef = useRef(doneKey(turns))
+  const savedKeyRef = useRef(savedKey(turns))
+  const [defaultProgram, setProgramState] = useState(loadProgram)
+
+  const setDefaultProgram = useCallback((program: ProgramChoice) => {
+    setProgramState(program)
+    saveProgram(program)
+  }, [])
 
   const run = useCallback(
-    async (id: string, query: string, k: number, program?: ProgramChoice) => {
+    async (request: AskRequest, id: string) => {
       controllerRef.current?.abort()
       const controller = new AbortController()
       controllerRef.current = controller
-      // 沒選學制就不帶，由後端判斷要不要先問
-      const request: AskRequest = program ? { query, k, program } : { query, k }
       try {
         for await (const event of askFn(request, controller.signal)) {
           if (controller.signal.aborted) return
@@ -65,10 +73,15 @@ export function useHistory(askFn: AskFn = askStream) {
   const ask = useCallback(
     (query: string, k: number) => {
       const id = newId()
-      dispatch({ type: 'ask', id, query, k, now: Date.now() })
-      void run(id, query, k)
+      const needsProgram = defaultProgram === null
+      dispatch({ type: 'ask', id, query, k, now: Date.now(), needsProgram })
+      if (needsProgram) {
+        controllerRef.current?.abort() // 舊題已標成中止，請求也要停
+        return
+      }
+      void run(requestFor(query, k, undefined, defaultProgram), id)
     },
-    [run],
+    [run, defaultProgram],
   )
 
   const retry = useCallback(
@@ -76,9 +89,9 @@ export function useHistory(askFn: AskFn = askStream) {
       const last = turns.at(-1)
       if (!last || !canRetry(turns, id)) return
       dispatch({ type: 'retry', id, now: Date.now() })
-      void run(id, last.query, last.k, last.program)
+      void run(requestFor(last.query, last.k, last.program, defaultProgram), id)
     },
-    [run, turns],
+    [run, turns, defaultProgram],
   )
 
   const choose = useCallback(
@@ -86,9 +99,14 @@ export function useHistory(askFn: AskFn = askStream) {
       const last = turns.at(-1)
       if (!last || !canChoose(turns, id)) return
       dispatch({ type: 'choose', id, program, now: Date.now() })
-      void run(id, last.query, last.k, program)
+      if (last.setup) {
+        setDefaultProgram(program)
+        void run(requestFor(last.query, last.k, undefined, program), id)
+      } else {
+        void run(requestFor(last.query, last.k, program, defaultProgram), id)
+      }
     },
-    [run, turns],
+    [run, turns, defaultProgram, setDefaultProgram],
   )
 
   const rechoose = useCallback(
@@ -111,19 +129,21 @@ export function useHistory(askFn: AskFn = askStream) {
     return () => window.clearTimeout(timer)
   }, [cleared])
 
-  // 完成的題有增減、清除生效時才寫；還能復原的期間不動 localStorage
+  // 要存的內容有變才寫；清除與復原也走這裡
   useEffect(() => {
-    const key = doneKey(turns)
-    if (cleared || key === savedKeyRef.current) return
+    const key = savedKey(turns)
+    if (key === savedKeyRef.current) return
     savedKeyRef.current = key
     saveHistory(turns)
-  }, [turns, cleared])
+  }, [turns])
 
   return {
     turns,
     expandedTurnId,
     busy: turns.some(isInFlight),
     canUndo: cleared !== null,
+    defaultProgram,
+    setDefaultProgram,
     ask,
     retry,
     choose,

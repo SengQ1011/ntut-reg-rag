@@ -13,6 +13,9 @@ window.ResizeObserver ??= class {
   disconnect() {}
 }
 
+// jsdom 沒有 scrollIntoView
+Element.prototype.scrollIntoView ??= () => {}
+
 // jsdom 沒有 matchMedia。預設開「減少動態效果」、淺色，讓動畫直接跳過，測試不用等動畫
 beforeEach(() => {
   window.matchMedia = (query: string) =>

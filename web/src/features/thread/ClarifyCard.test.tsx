@@ -30,6 +30,16 @@ describe('ClarifyCard', () => {
     expect(onCancel).toHaveBeenCalled()
   })
 
+  it.each([
+    ['setup', '你是哪個學制？', /只需要選一次/],
+    ['ambiguous', '各學制的規定不同，你是哪個學制？', /只看該學制/],
+    ['rechoose', '這題要看哪個學制？', /只影響這一題/],
+  ] as const)('explains the %s case', (kind, title, note) => {
+    render(<ClarifyCard kind={kind} options={['大學部']} onChoose={() => {}} retrieval={null} />)
+    expect(screen.getByText(title)).toBeInTheDocument()
+    expect(screen.getByText(note)).toBeInTheDocument()
+  })
+
   it('shows no buttons once a new question was sent', () => {
     render(<ClarifyCard options={['大學部']} retrieval={null} />)
     expect(screen.queryByRole('button')).not.toBeInTheDocument()
@@ -44,7 +54,6 @@ describe('ThreadTurn program line', () => {
     k: 5,
     restored: false,
     program: '全部',
-    options: ['大學部'],
     state: { phase: 'done', query: '學分', k: 5, requestId: 'rid', answer: fakeAnswer },
   }
   const props = { index: 0, expandFirst: false, onToast: () => {} }
@@ -64,7 +73,11 @@ describe('ThreadTurn program line', () => {
     const rechoosing: Turn = {
       ...done,
       program: undefined,
-      previous: { state: done.state as Extract<Turn['state'], { phase: 'done' }>, program: '全部' },
+      previous: {
+        state: done.state as Extract<Turn['state'], { phase: 'done' }>,
+        program: '全部',
+        applied: [],
+      },
       state: {
         phase: 'clarify',
         query: '學分',

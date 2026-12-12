@@ -1,9 +1,11 @@
 import { act, renderHook, waitFor } from '@testing-library/react'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { ApiError } from '@/api/client'
 import { fakeAnswer, fakeRetrieval } from '@/api/fixtures'
 import type { AskRequest, StreamEvent } from '@/api/types'
+
+import { PROGRAM_KEY } from '@/features/program/preference'
 
 import { HISTORY_KEY } from './storage'
 import { UNDO_MS, useHistory, type AskFn } from './useHistory'
@@ -32,7 +34,12 @@ function fakeAsk(steps: (StreamEvent | ApiError | 'hang')[]) {
   return { fn, calls }
 }
 
-const retrievalEvent: StreamEvent = { type: 'retrieval', requestId: RID, retrieval: fakeRetrieval }
+const retrievalEvent: StreamEvent = {
+  type: 'retrieval',
+  requestId: RID,
+  retrieval: fakeRetrieval,
+  programs: [],
+}
 const answerEvent: StreamEvent = { type: 'answer', requestId: RID, answer: fakeAnswer }
 
 const renderWith = (fn: AskFn) =>
@@ -40,6 +47,9 @@ const renderWith = (fn: AskFn) =>
 type Result = ReturnType<typeof renderWith>['result']
 const phases = (result: Result) => result.current.turns.map((turn) => turn.state.phase)
 
+beforeEach(() => {
+  window.localStorage.setItem(PROGRAM_KEY, '全部') // 已經選過學制
+})
 afterEach(() => {
   vi.useRealTimers()
 })
@@ -53,7 +63,7 @@ describe('useHistory', () => {
 
     expect(phases(result)).toEqual(['retrieving'])
     await waitFor(() => expect(phases(result)).toEqual(['done']))
-    expect(calls[0]?.request).toEqual({ query: '休學', k: 3 })
+    expect(calls[0]?.request).toEqual({ query: '休學', k: 3, default_program: '全部' })
     expect(window.localStorage.getItem(HISTORY_KEY)).toContain('休學')
   })
 
@@ -89,7 +99,7 @@ describe('useHistory', () => {
     act(() => result.current.retry(id))
 
     await waitFor(() => expect(phases(result)).toEqual(['done']))
-    expect(ok.calls[0]?.request).toEqual({ query: '休學', k: 7 })
+    expect(ok.calls[0]?.request).toEqual({ query: '休學', k: 7, default_program: '全部' })
   })
 
   it('turns unexpected errors into a generic ApiError', async () => {
@@ -112,7 +122,7 @@ describe('useHistory', () => {
     expect(calls[0]?.signal?.aborted).toBe(true)
   })
 
-  it('keeps localStorage until the undo time is over', async () => {
+  it('deletes the record as soon as it is cleared, so a reload cannot bring it back', async () => {
     const { result } = renderWith(fakeAsk([retrievalEvent, answerEvent]).fn)
     act(() => result.current.ask('休學', 5))
     await waitFor(() => expect(phases(result)).toEqual(['done']))
@@ -120,14 +130,15 @@ describe('useHistory', () => {
     vi.useFakeTimers()
     act(() => result.current.clear())
     expect(result.current).toMatchObject({ turns: [], canUndo: true })
-    act(() => vi.advanceTimersByTime(UNDO_MS - 1))
-    expect(window.localStorage.getItem(HISTORY_KEY)).not.toBeNull()
-    act(() => vi.advanceTimersByTime(1))
     expect(window.localStorage.getItem(HISTORY_KEY)).toBeNull()
+    expect(renderWith(fakeAsk([]).fn).result.current.turns).toEqual([])
+    act(() => vi.advanceTimersByTime(UNDO_MS - 1))
+    expect(result.current.canUndo).toBe(true)
+    act(() => vi.advanceTimersByTime(1))
     expect(result.current.canUndo).toBe(false)
   })
 
-  it('undo cancels the timer and keeps the record', async () => {
+  it('undo cancels the timer and writes the record back', async () => {
     const { result } = renderWith(fakeAsk([retrievalEvent, answerEvent]).fn)
     act(() => result.current.ask('休學', 5))
     await waitFor(() => expect(phases(result)).toEqual(['done']))
@@ -140,7 +151,7 @@ describe('useHistory', () => {
     expect(window.localStorage.getItem(HISTORY_KEY)).not.toBeNull()
   })
 
-  it('a new question during the undo time deletes the old record at once', async () => {
+  it('a new question during the undo time leaves no trace of the old record', async () => {
     const { result, rerender } = renderWith(fakeAsk([retrievalEvent, answerEvent]).fn)
     act(() => result.current.ask('舊題', 5))
     await waitFor(() => expect(phases(result)).toEqual(['done']))
@@ -149,8 +160,47 @@ describe('useHistory', () => {
     rerender({ ask: fakeAsk(['hang']).fn })
     act(() => result.current.ask('新題', 5))
 
-    expect(window.localStorage.getItem(HISTORY_KEY)).toBeNull()
+    expect(window.localStorage.getItem(HISTORY_KEY)).not.toContain('舊題')
     expect(result.current.turns.map((turn) => turn.query)).toEqual(['新題'])
+  })
+})
+
+describe('useHistory reload while answering', () => {
+  const reload = (fn: AskFn) => renderWith(fn).result
+
+  it('keeps the question and lets the user ask it again', async () => {
+    const { result } = renderWith(fakeAsk([retrievalEvent, 'hang']).fn)
+    act(() => result.current.ask('休學', 7))
+    await waitFor(() => expect(phases(result)).toEqual(['generating']))
+
+    const ok = fakeAsk([retrievalEvent, answerEvent])
+    const reloaded = reload(ok.fn)
+    expect(reloaded.current.turns.map((turn) => turn.query)).toEqual(['休學'])
+    expect(phases(reloaded)).toEqual(['error'])
+    expect(reloaded.current.busy).toBe(false)
+    expect(ok.calls).toHaveLength(0) // 不自動重送
+
+    act(() => reloaded.current.retry(reloaded.current.turns[0]!.id))
+    await waitFor(() => expect(phases(reloaded)).toEqual(['done']))
+    expect(ok.calls[0]?.request).toEqual({ query: '休學', k: 7, default_program: '全部' })
+    expect(phases(reload(ok.fn))).toEqual(['done'])
+  })
+
+  it('still keeps it after a second reload', () => {
+    const { result } = renderWith(fakeAsk(['hang']).fn)
+    act(() => result.current.ask('休學', 5))
+    reload(fakeAsk([]).fn)
+    expect(phases(reload(fakeAsk([]).fn))).toEqual(['error'])
+  })
+
+  it('forgets a question that a newer one replaced', async () => {
+    const { result, rerender } = renderWith(fakeAsk(['hang']).fn)
+    act(() => result.current.ask('第一題', 5))
+    rerender({ ask: fakeAsk([retrievalEvent, answerEvent]).fn })
+    act(() => result.current.ask('第二題', 5))
+    await waitFor(() => expect(phases(result)).toEqual(['aborted', 'done']))
+
+    expect(reload(fakeAsk([]).fn).current.turns.map((turn) => turn.query)).toEqual(['第二題'])
   })
 })
 
@@ -166,20 +216,30 @@ describe('useHistory clarify', () => {
     const { result, rerender } = renderWith(first.fn)
     act(() => result.current.ask('學分', 5))
     await waitFor(() => expect(phases(result)).toEqual(['clarify']))
-    expect(first.calls[0]?.request).toEqual({ query: '學分', k: 5 })
+    expect(first.calls[0]?.request).toEqual({ query: '學分', k: 5, default_program: '全部' })
 
     const second = fakeAsk([retrievalEvent, new ApiError(503, '模型服務暫時無法使用', true, RID)])
     rerender({ ask: second.fn })
     const id = result.current.turns[0]!.id
     act(() => result.current.choose(id, '大學部'))
     await waitFor(() => expect(phases(result)).toEqual(['error']))
-    expect(second.calls[0]?.request).toEqual({ query: '學分', k: 5, program: '大學部' })
+    expect(second.calls[0]?.request).toEqual({
+      query: '學分',
+      k: 5,
+      program: '大學部',
+      default_program: '全部',
+    })
 
     const third = fakeAsk([retrievalEvent, answerEvent])
     rerender({ ask: third.fn })
     act(() => result.current.retry(id))
     await waitFor(() => expect(phases(result)).toEqual(['done']))
-    expect(third.calls[0]?.request).toEqual({ query: '學分', k: 5, program: '大學部' })
+    expect(third.calls[0]?.request).toEqual({
+      query: '學分',
+      k: 5,
+      program: '大學部',
+      default_program: '全部',
+    })
     expect(window.localStorage.getItem(HISTORY_KEY)).toContain('大學部')
   })
 
@@ -204,5 +264,38 @@ describe('useHistory clarify', () => {
 
     act(() => result.current.cancelRechoose(id))
     expect(phases(result)).toEqual(['done'])
+  })
+})
+
+describe('useHistory first use', () => {
+  it('asks for the program once, remembers it, then sends the question', async () => {
+    window.localStorage.removeItem(PROGRAM_KEY)
+    const { fn, calls } = fakeAsk([retrievalEvent, answerEvent])
+    const { result } = renderWith(fn)
+
+    act(() => result.current.ask('學分', 5))
+    expect(phases(result)).toEqual(['clarify'])
+    expect(calls).toHaveLength(0)
+
+    act(() => result.current.choose(result.current.turns[0]!.id, '大學部'))
+    await waitFor(() => expect(phases(result)).toEqual(['done']))
+    expect(calls[0]?.request).toEqual({ query: '學分', k: 5, default_program: '大學部' })
+    expect(result.current.defaultProgram).toBe('大學部')
+    expect(window.localStorage.getItem(PROGRAM_KEY)).toBe('大學部')
+
+    act(() => result.current.ask('下一題', 5))
+    await waitFor(() => expect(calls).toHaveLength(2))
+    expect(calls[1]?.request).toEqual({ query: '下一題', k: 5, default_program: '大學部' })
+  })
+
+  it('uses the new default after it is changed', async () => {
+    const { fn, calls } = fakeAsk([retrievalEvent, answerEvent])
+    const { result } = renderWith(fn)
+
+    act(() => result.current.setDefaultProgram('研究所'))
+    act(() => result.current.ask('學分', 5))
+
+    await waitFor(() => expect(calls).toHaveLength(1))
+    expect(calls[0]?.request).toEqual({ query: '學分', k: 5, default_program: '研究所' })
   })
 })

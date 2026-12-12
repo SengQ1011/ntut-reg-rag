@@ -1,0 +1,251 @@
+"""消融實驗：依設定名稱產生 run 檔，給 --qrels 時一併和 bm25 比較。
+
+用法：
+  uv run python scripts/run_ablation.py
+  uv run python scripts/run_ablation.py --qrels eval/dev.qrels
+  uv run python scripts/run_ablation.py --config bm25-exp --qrels eval/dev.qrels
+
+設定名稱見 regrag.retrieval.presets.ABLATION_NAMES。正式數字要用 dev-v1 的 qrels
+（見 Note/plans/08-retrieval-data.md「消融實驗規則」）。
+"""
+
+import argparse
+from collections.abc import Mapping, Sequence
+from pathlib import Path
+
+from regrag.evaluation.run_eval import (
+    Qrels,
+    check_inputs,
+    evaluate,
+    load_qrels,
+    load_queries,
+    load_run,
+    mean_scores,
+)
+from regrag.ingest import load_chunks
+from regrag.ingest.expand import (
+    PROMPT_VERSION,
+    ExpansionRecord,
+    chunk_text_hash,
+    load_expansion_records,
+)
+from regrag.retrieval.presets import (
+    ABLATION_NAMES,
+    DEFAULT_EXPANSIONS,
+    EXPANSION_VARIANTS,
+    build,
+)
+from regrag.retrieval.runfile import run_queries, trec_lines, write_run
+from regrag.schemas import Chunk, DevQuery, RetrievalResult
+
+BASELINE = ABLATION_NAMES[0]
+RUN_K = 50
+ABLATION_METRICS = ("recall@5", "recall@10", "recall@20", "recall@50", "mrr@10", "ndcg@10")
+BM25F_CV_GRID = (0.5, 1.0, 2.0)
+PerQuery = Mapping[str, Mapping[str, float]]
+
+
+def check_coverage(
+    chunks: Sequence[Chunk],
+    expansions: Mapping[str, list[str] | ExpansionRecord],
+    *,
+    prompt_version: str = PROMPT_VERSION,
+) -> None:
+    """問法檔要和 chunks 一一對應；缺漏、多出或條文／prompt 版本不符都代表資料過期。"""
+    ids = {c.chunk_id for c in chunks}
+    problems: list[str] = []
+    if missing := sorted(ids - expansions.keys()):
+        problems.append(f"缺少問法 {len(missing)} 條（例如 {missing[0]}）")
+    if unknown := sorted(expansions.keys() - ids):
+        problems.append(f"不在 chunks 的問法 {len(unknown)} 條（例如 {unknown[0]}）")
+    stale_text = [
+        c.chunk_id
+        for c in chunks
+        if isinstance(rec := expansions.get(c.chunk_id), ExpansionRecord)
+        and rec.text_hash is not None
+        and rec.text_hash != chunk_text_hash(c)
+    ]
+    if stale_text:
+        problems.append(f"條文內容已變更 {len(stale_text)} 條（例如 {stale_text[0]}）")
+    stale_prompt = [
+        c.chunk_id
+        for c in chunks
+        if isinstance(rec := expansions.get(c.chunk_id), ExpansionRecord)
+        and rec.prompt_version is not None
+        and rec.prompt_version != prompt_version
+    ]
+    if stale_prompt:
+        problems.append(f"prompt 版本不符 {len(stale_prompt)} 條（例如 {stale_prompt[0]}）")
+    if problems:
+        raise ValueError("問法檔和 chunks 對不上：" + "；".join(problems))
+
+
+def compare(base: PerQuery, new: PerQuery, metric: str = "recall@5") -> tuple[list[str], list[str]]:
+    """回傳 (進步題號, 退步題號)。"""
+    improved = sorted(q for q in base if new[q][metric] > base[q][metric])
+    regressed = sorted(q for q in base if new[q][metric] < base[q][metric])
+    return improved, regressed
+
+
+def report(results: Mapping[str, PerQuery]) -> str:
+    """各設定的平均指標、zero@5，以及相對 BASELINE 的 Recall@5 進步與退步題號。"""
+    cols = [*ABLATION_METRICS, "zero@5"]
+    lines = ["config".ljust(16) + " ".join(c.rjust(9) for c in cols)]
+    for name, per_query in results.items():
+        means = mean_scores(per_query, metrics=ABLATION_METRICS)
+        zero5 = sum(1 for s in per_query.values() if s["recall@5"] == 0.0)
+        vals = [f"{means[m]:9.4f}" for m in ABLATION_METRICS] + [f"{zero5:9d}"]
+        note = "  （樣本內，僅供對照）" if name == "bm25f-exp-full" else ""
+        lines.append(name.ljust(16) + " ".join(vals) + note)
+    for name, per_query in results.items():
+        if name == BASELINE:
+            continue
+        improved, regressed = compare(results[BASELINE], per_query)
+        lines.append(f"{name} 相對 {BASELINE}（recall@5）")
+        lines.append(f"  進步 {len(improved)}：{' '.join(improved)}")
+        lines.append(f"  退步 {len(regressed)}：{' '.join(regressed)}")
+    return "\n".join(lines)
+
+
+def _qid_parity(qid: str) -> int:
+    """依 qid 尾端數字奇偶分 fold（例如 dev-001 → 1、dev-002 → 0）。"""
+    digits = "".join(ch for ch in qid if ch.isdigit())
+    if not digits:
+        raise ValueError(f"qid 缺少數字，無法分 fold：{qid}")
+    return int(digits) % 2
+
+
+def select_two_fold(
+    cand_scores: Mapping[tuple[float, float], PerQuery],
+    qids: Sequence[str],
+    *,
+    default: tuple[float, float] = (1.0, 1.0),
+) -> tuple[
+    dict[str, Mapping[str, float]],
+    tuple[tuple[float, float], tuple[float, float], tuple[float, float]],
+]:
+    """對 (title, exp) 候選權重做奇偶 qid 2-fold 選擇。
+
+    依 recall@5、次看 ndcg@10 選最佳組，兩者皆同分時優先選 default（1.0, 1.0）。
+    回傳 (2-fold 合併逐題分數, (奇數選, 偶數選, 全量選))。
+    """
+    candidates = list(cand_scores)
+
+    def _subset_key(c: tuple[float, float], subset: Sequence[str]) -> tuple[float, float, int]:
+        means = mean_scores({qid: cand_scores[c][qid] for qid in subset}, metrics=ABLATION_METRICS)
+        return (round(means["recall@5"], 12), round(means["ndcg@10"], 12), int(c == default))
+
+    odd_qids = [qid for qid in qids if _qid_parity(qid) == 1]
+    even_qids = [qid for qid in qids if _qid_parity(qid) == 0]
+    best_odd = max(candidates, key=lambda c: _subset_key(c, odd_qids)) if odd_qids else default
+    best_even = max(candidates, key=lambda c: _subset_key(c, even_qids)) if even_qids else default
+    best_all = max(candidates, key=lambda c: _subset_key(c, qids))
+
+    cv_per_query: dict[str, Mapping[str, float]] = {}
+    for qid in even_qids:
+        cv_per_query[qid] = cand_scores[best_odd][qid]
+    for qid in odd_qids:
+        cv_per_query[qid] = cand_scores[best_even][qid]
+    return cv_per_query, (best_odd, best_even, best_all)
+
+
+def bm25f_two_fold_cv(
+    chunks: Sequence[Chunk],
+    queries: Sequence[DevQuery],
+    qrels: Qrels,
+    expansions: str | Path,
+    *,
+    grid: Sequence[float] = BM25F_CV_GRID,
+) -> tuple[
+    PerQuery,
+    PerQuery,
+    tuple[tuple[float, float], tuple[float, float], tuple[float, float]],
+    list[str],
+    list[str],
+]:
+    """對 bm25f-exp 的 (title, exp) 權重做奇偶 qid 2-fold 交叉驗證。
+
+    回傳 (2-fold 合併逐題分數, 全量最佳逐題分數, (奇數選, 偶數選, 全量選), cv run 行, full run 行)。
+    """
+    candidates = [(wt, we) for wt in grid for we in grid]
+    cand_scores: dict[tuple[float, float], PerQuery] = {}
+    cand_results: dict[tuple[float, float], dict[str, RetrievalResult]] = {}
+    for wt, we in candidates:
+        weights = {"title": wt, "chapter": 1.0, "text": 1.0, "exp": we}
+        retriever = build("bm25f-exp", chunks, expansions=expansions, weights=weights)
+        run: dict[str, list[str]] = {}
+        per_q_results: dict[str, RetrievalResult] = {}
+        for q in queries:
+            if not q.answerable:
+                continue
+            res = retriever.search(q.query, RUN_K)
+            per_q_results[q.qid] = res
+            run[q.qid] = [h.chunk_id for h in res.hits]
+        cand_scores[(wt, we)] = evaluate(run, qrels, metrics=ABLATION_METRICS)
+        cand_results[(wt, we)] = per_q_results
+
+    cv_per_query, picks = select_two_fold(cand_scores, sorted(qrels))
+    best_odd, best_even, best_all = picks
+    cv_lines: list[str] = []
+    full_lines: list[str] = []
+    for q in queries:
+        if not q.answerable:
+            continue
+        chosen = best_even if _qid_parity(q.qid) == 1 else best_odd
+        cv_lines.extend(trec_lines(q.qid, cand_results[chosen][q.qid], "bm25f-exp-cv"))
+        full_lines.extend(trec_lines(q.qid, cand_results[best_all][q.qid], "bm25f-exp-full"))
+    return cv_per_query, cand_scores[best_all], picks, cv_lines, full_lines
+
+
+def main(argv: list[str] | None = None) -> None:
+    ap = argparse.ArgumentParser(description="產生消融實驗的 run 檔")
+    ap.add_argument("--chunks", default="data/chunks.jsonl")
+    ap.add_argument("--queries", default="eval/dev.jsonl")
+    ap.add_argument("--expansions", default=DEFAULT_EXPANSIONS)
+    ap.add_argument("--out-dir", type=Path, default=Path("eval/runs/ablation"))
+    ap.add_argument("--config", nargs="+", default=list(ABLATION_NAMES), choices=ABLATION_NAMES)
+    ap.add_argument("--qrels", help="給了就算指標並和 bm25 比較（會一併跑 bm25）")
+    ap.add_argument(
+        "--bm25f-cv", action="store_true", help="搭配 --qrels 加跑 bm25f-exp 2-fold 權重選擇"
+    )
+    args = ap.parse_args(argv)
+    if args.bm25f_cv and not args.qrels:
+        ap.error("--bm25f-cv 需要搭配 --qrels")
+
+    chunks = load_chunks(args.chunks)
+    queries = load_queries(args.queries)
+    qrels = load_qrels(args.qrels) if args.qrels else None
+    if qrels is not None:
+        problems = check_inputs(qrels, queries, {c.chunk_id for c in chunks})
+        if problems:
+            raise SystemExit("qrels 與 dev set／chunks 對不上：\n" + "\n".join(problems))
+
+    names = list(dict.fromkeys([BASELINE, *args.config] if qrels is not None else args.config))
+    if args.bm25f_cv or any(name in EXPANSION_VARIANTS for name in names):
+        check_coverage(chunks, load_expansion_records(args.expansions))
+
+    results: dict[str, PerQuery] = {}
+    for name in names:
+        retriever = build(name, chunks, expansions=args.expansions)
+        lines = run_queries(retriever, queries, name, RUN_K)
+        path = write_run(lines, args.out_dir / f"{name}.trec")
+        print(f"{name}: {len(lines)} 行 → {path}")
+        if qrels is not None:
+            results[name] = evaluate(load_run(path), qrels, metrics=ABLATION_METRICS)
+    if qrels is not None and args.bm25f_cv:
+        _, _, (b_odd, b_even, b_all), cv_lines, full_lines = bm25f_two_fold_cv(
+            chunks, queries, qrels, args.expansions
+        )
+        cv_path = write_run(cv_lines, args.out_dir / "bm25f-exp-cv.trec")
+        full_path = write_run(full_lines, args.out_dir / "bm25f-exp-full.trec")
+        print(f"bm25f-exp-cv: {len(cv_lines)} 行 → {cv_path}")
+        print(f"bm25f-exp-full: {len(full_lines)} 行 → {full_path}")
+        print(f"bm25f-cv picks: odd->{b_odd} even->{b_even} full->{b_all}")
+        results["bm25f-exp-cv"] = evaluate(load_run(cv_path), qrels, metrics=ABLATION_METRICS)
+        results["bm25f-exp-full"] = evaluate(load_run(full_path), qrels, metrics=ABLATION_METRICS)
+    if results:
+        print(report(results))
+
+
+if __name__ == "__main__":
+    main()

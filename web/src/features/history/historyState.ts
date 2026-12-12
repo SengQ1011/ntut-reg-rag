@@ -3,7 +3,7 @@
  * React 那層（useHistory）只負責送請求與 dispatch。
  */
 import type { ApiError } from '@/api/client'
-import type { Program, ProgramChoice, StreamEvent } from '@/api/types'
+import { PROGRAMS, type Program, type ProgramChoice, type StreamEvent } from '@/api/types'
 import { askReducer, initialAskState, type AskState } from '@/features/ask/askState'
 
 export interface AbortedState {
@@ -21,12 +21,18 @@ export interface Turn {
   state: TurnState
   /** 從 localStorage 還原的 */
   restored: boolean
-  /** 反問後使用者選的學制；沒問過就沒有 */
+  /** 使用者為這題選的學制；照記住的學制回答時沒有 */
   program?: ProgramChoice
-  /** 上次反問的選項，「重新選」時再列一次 */
-  options?: Program[]
+  /** 後端這題篩成的學制；空的代表不篩，還沒檢索就沒有 */
+  applied?: Program[]
+  /** 第一次使用：還沒送出，等使用者選要記住的學制 */
+  setup?: boolean
   /** 按「重新選」時留下的原回答，新回答完成才丟掉；取消或中途問了別題就換回它 */
-  previous?: { state: Extract<AskState, { phase: 'done' }>; program: ProgramChoice }
+  previous?: {
+    state: Extract<AskState, { phase: 'done' }>
+    program: ProgramChoice | undefined
+    applied: Program[] | undefined
+  }
 }
 
 export interface HistoryState {
@@ -38,7 +44,7 @@ export interface HistoryState {
 }
 
 export type HistoryAction =
-  | { type: 'ask'; id: string; query: string; k: number; now: number }
+  | { type: 'ask'; id: string; query: string; k: number; now: number; needsProgram?: boolean }
   | { type: 'retry'; id: string; now: number }
   | { type: 'choose'; id: string; program: ProgramChoice; now: number }
   | { type: 'rechoose'; id: string }
@@ -69,16 +75,19 @@ export function canChoose(turns: Turn[], id: string): boolean {
   return last?.id === id && last.state.phase === 'clarify'
 }
 
-/** 最後一題選過學制、而且不在生成中，才能重新選。 */
+/** 最後一題知道用了哪個學制、而且不在生成中，才能重新選。 */
 export function canRechoose(turns: Turn[], id: string): boolean {
   const last = turns.at(-1)
   return (
     last?.id === id &&
-    last.program !== undefined &&
-    last.options !== undefined &&
+    (last.program !== undefined || last.applied !== undefined) &&
     !isInFlight(last) &&
     last.state.phase !== 'clarify'
   )
+}
+
+function clarifyState(query: string, k: number): TurnState {
+  return { phase: 'clarify', query, k, retrieval: null, options: [...PROGRAMS] }
 }
 
 function startState(query: string, k: number, now: number): TurnState {
@@ -101,8 +110,16 @@ function settle(turn: Turn): Turn {
 }
 
 function ask(state: HistoryState, action: Extract<HistoryAction, { type: 'ask' }>): HistoryState {
-  const { id, query, k, now } = action
-  const turn: Turn = { id, query, k, state: startState(query, k, now), restored: false }
+  const { id, query, k, now, needsProgram } = action
+  const turn: Turn = {
+    id,
+    query,
+    k,
+    restored: false,
+    ...(needsProgram
+      ? { setup: true, state: clarifyState(query, k) }
+      : { state: startState(query, k, now) }),
+  }
   // 還能復原時送出新問題，視同清除生效
   return { ...state, turns: [...state.turns.map(settle), turn], cleared: null }
 }
@@ -114,10 +131,10 @@ function choose(
   if (!canChoose(state.turns, id)) return state
   return {
     ...state,
-    turns: replaceTurn(state.turns, id, (turn) => ({
+    turns: replaceTurn(state.turns, id, ({ setup, ...turn }) => ({
       ...turn,
-      program,
-      options: turn.state.phase === 'clarify' ? turn.state.options : turn.options,
+      // 第一次選的是要記住的學制，不算只給這一題
+      ...(!setup && { program }),
       state: startState(turn.query, turn.k, now),
     })),
   }
@@ -127,16 +144,10 @@ function rechoose(state: HistoryState, id: string): HistoryState {
   if (!canRechoose(state.turns, id)) return state
   return {
     ...state,
-    turns: replaceTurn(state.turns, id, ({ program, ...turn }) => ({
+    turns: replaceTurn(state.turns, id, ({ program, applied, ...turn }) => ({
       ...turn,
-      ...(turn.state.phase === 'done' && program && { previous: { state: turn.state, program } }),
-      state: {
-        phase: 'clarify',
-        query: turn.query,
-        k: turn.k,
-        retrieval: null,
-        options: turn.options ?? [],
-      },
+      ...(turn.state.phase === 'done' && { previous: { state: turn.state, program, applied } }),
+      state: clarifyState(turn.query, turn.k),
     })),
   }
 }
@@ -168,7 +179,11 @@ function progress(
     state.expandedTurnId === null && next.phase === 'done' && !next.answer.refused
   return {
     ...state,
-    turns: replaceTurn(state.turns, turn.id, (item) => advance(item, next)),
+    turns: replaceTurn(state.turns, turn.id, (item) => ({
+      ...advance(item, next),
+      ...(action.type === 'event' &&
+        action.event.type === 'retrieval' && { applied: action.event.programs }),
+    })),
     expandedTurnId: isFirstAnswer ? turn.id : state.expandedTurnId,
   }
 }

@@ -183,3 +183,189 @@ def test_bm25_preset_strips_question_words(chunks):
     assert "什麼" not in rewritten and "可以" not in rewritten and "加退選" in rewritten
     # baseline 是對照組，不做任何查詢改寫
     assert presets.build("baseline", chunks).query_expander is None
+
+
+# ---- 消融變體：doc_title 與 doc2query 問法 ----
+
+EXPANSIONS = FIX / "expansions.jsonl"
+
+
+def _hit_ids(retriever, query):
+    return [h.chunk_id for h in retriever.search(query, k=5).hits]
+
+
+def test_make_doc_text_defaults_to_chapter_and_text(chunks):
+    doc_text = bm25.make_doc_text()
+    assert [doc_text(c) for c in chunks] == [bm25.chapter_and_text(c) for c in chunks]
+
+
+def test_make_doc_text_with_title(chunks):
+    doc_text = bm25.make_doc_text(title=True)
+    for c in chunks:
+        assert doc_text(c) == f"{c.doc_title} {bm25.chapter_and_text(c)}"
+
+
+def test_make_doc_text_with_expansions(chunks):
+    first, second = chunks
+    doc_text = bm25.make_doc_text(
+        expansions={first.chunk_id: ["問法甲", "問法乙"], "fake-none#art9": ["不相干"]}
+    )
+    assert doc_text(first) == f"{bm25.chapter_and_text(first)} 問法甲 問法乙"
+    assert doc_text(second) == bm25.chapter_and_text(second)  # 沒有問法就只有原本內容
+
+
+def test_doc_text_parts_do_not_form_bigrams_across_boundary(chunks):
+    first = chunks[0].model_copy(update={"doc_title": "甲乙", "chapter": None, "text": "丙丁"})
+    doc_text = bm25.make_doc_text(title=True, expansions={first.chunk_id: ["戊己"]})
+    tokens = bm25.bigram_tokenize(doc_text(first))
+    assert {"甲乙", "丙丁", "戊己"} <= set(tokens)
+    assert not {"乙丙", "丁戊"} & set(tokens)
+
+
+def test_ablation_names_are_separate_from_default_presets():
+    assert presets.PRESET_NAMES == ("bm25", "baseline")
+    assert presets.ABLATION_NAMES == (
+        "bm25",
+        "bm25-exp",
+        "bm25-title",
+        "bm25-exp-title",
+        "bm25-maxp",
+        "bm25-rrf",
+        "bm25f",
+        "bm25f-exp",
+        "bm25f-exp-rrf",
+        "bm25-prf",
+        "bm25-unigram",
+        "bm25-fold",
+    )
+
+
+@pytest.mark.parametrize(
+    ("name", "query"),
+    [
+        ("bm25-exp", "退學"),  # 只出現在假問法
+        ("bm25-title", "選課辦法"),  # 只出現在 fake-xuanke 的 doc_title
+        ("bm25-exp-title", "退學"),
+        ("bm25-exp-title", "選課辦法"),
+    ],
+)
+def test_variant_scores_added_content(chunks, name, query):
+    assert all(query not in bm25.chapter_and_text(c) for c in chunks)
+    base = presets.build("bm25", chunks)
+    variant = presets.build(name, chunks, expansions=EXPANSIONS)
+    token_hits = [h for h in _hit_ids(variant, query)]
+    assert token_hits, "變體應該找得到"
+    base_scores = {h.chunk_id: h.score for h in base.search(query, k=5).hits}
+    variant_scores = {h.chunk_id: h.score for h in variant.search(query, k=5).hits}
+    target = "fake-xueze#art1" if query == "退學" else "fake-xuanke#art3"
+    assert variant_scores[target] > base_scores.get(target, 0.0)
+    assert token_hits[0] == target
+
+
+@pytest.mark.parametrize("name", ["bm25-exp", "bm25-title", "bm25-exp-title"])
+def test_variant_does_not_modify_chunks(chunks, name):
+    before = [c.model_dump() for c in chunks]
+    hit = presets.build(name, chunks, expansions=EXPANSIONS).search("加退選", k=1).hits[0]
+    assert hit.chunk.text == next(c.text for c in chunks if c.chunk_id == hit.chunk_id)
+    assert [c.model_dump() for c in chunks] == before
+
+
+def _fp(name, chunks, expansions=EXPANSIONS):
+    preset = presets.make_preset(name, expansions=expansions)
+    return presets.fingerprint(preset, chunks, bm25.K1, bm25.B)
+
+
+def test_expansion_change_changes_fingerprint(chunks, tmp_path):
+    changed = tmp_path / "expansions.jsonl"
+    changed.write_text(
+        EXPANSIONS.read_text(encoding="utf-8").replace("想換課要去哪裡弄", "換課"), encoding="utf-8"
+    )
+    for name in ("bm25-exp", "bm25-exp-title"):
+        assert _fp(name, chunks) != _fp(name, chunks, changed)
+    # 不含問法的設定不受問法檔影響
+    for name in ("bm25", "bm25-title"):
+        assert _fp(name, chunks) == _fp(name, chunks, changed)
+
+
+def test_doc_title_change_changes_fingerprint(chunks):
+    renamed = [chunks[0].model_copy(update={"doc_title": "（測試）改名學則"}), chunks[1]]
+    for name in ("bm25-title", "bm25-exp-title"):
+        assert _fp(name, chunks) != _fp(name, renamed)
+    for name in ("bm25", "bm25-exp"):
+        assert _fp(name, chunks) == _fp(name, renamed)
+
+
+def test_variants_have_distinct_fingerprints(chunks):
+    assert len({_fp(name, chunks) for name in presets.ABLATION_NAMES}) == len(
+        presets.ABLATION_NAMES
+    )
+
+
+def test_bm25f_fingerprint_changes_with_weights_and_expansions(chunks, tmp_path):
+    p_default = presets.make_preset("bm25f-exp", expansions=EXPANSIONS)
+    p_weighted = presets.make_preset(
+        "bm25f-exp", expansions=EXPANSIONS, weights={"title": 2.0, "exp": 0.5}
+    )
+    assert presets.fingerprint(p_default, chunks, bm25.K1, bm25.B) != presets.fingerprint(
+        p_weighted, chunks, bm25.K1, bm25.B
+    )
+    changed = tmp_path / "expansions.jsonl"
+    changed.write_text(
+        EXPANSIONS.read_text(encoding="utf-8").replace("想換課要去哪裡弄", "換課"), encoding="utf-8"
+    )
+    p_changed = presets.make_preset("bm25f-exp", expansions=changed)
+    assert presets.fingerprint(p_default, chunks, bm25.K1, bm25.B) != presets.fingerprint(
+        p_changed, chunks, bm25.K1, bm25.B
+    )
+
+
+def test_bm25f_build_respects_b_and_rejects_unknown_keys(chunks):
+    ret = presets.build("bm25f", chunks, b=0.2)
+    assert isinstance(ret, bm25.BM25FRetriever)
+    assert ret.b_map == {"title": 0.2, "chapter": 0.2, "text": 0.2}
+    with pytest.raises(ValueError, match="exp"):
+        presets.make_preset("bm25f", weights={"exp": 0.5})
+    with pytest.raises(ValueError, match="titel"):
+        presets.build("bm25f-exp", chunks, expansions=EXPANSIONS, weights={"titel": 2.0})
+
+
+def test_bm25f_exp_rrf_ranks_expansion_and_article_matches(chunks):
+    ret = presets.build("bm25f-exp-rrf", chunks, expansions=EXPANSIONS)
+    assert isinstance(ret, bm25.RRFRetriever)
+    assert ret.search("好多科沒過", k=2).hits[0].chunk_id == "fake-xueze#art1"
+    assert ret.search("加退選", k=2).hits[0].chunk_id == "fake-xuanke#art3"
+    # 第二路（項級 MaxP）不重複帶入問法，只看條文與篇章
+    para_leg = ret.retrievers[1]
+    assert isinstance(para_leg, bm25.ParagraphMaxPRetriever)
+    assert para_leg.doc_text is bm25.chapter_and_text
+
+
+def test_save_index_and_load_or_build_reject_non_indexable_variants(chunks, tmp_path):
+    for name in (
+        "bm25-maxp",
+        "bm25-rrf",
+        "bm25f",
+        "bm25f-exp",
+        "bm25f-exp-rrf",
+        "bm25-prf",
+        "bm25-unigram",
+        "bm25-fold",
+    ):
+        with pytest.raises(ValueError, match="不支援索引存檔"):
+            presets.save_index(name, chunks, tmp_path)
+        with pytest.raises(ValueError, match="不支援索引存檔"):
+            presets.load_or_build(name, chunks, tmp_path)
+
+
+@pytest.mark.parametrize("name", ["bm25-prf", "bm25-unigram", "bm25-fold"])
+def test_prf_unigram_fold_variants_rank_expected_chunks(chunks, name):
+    ret = presets.build(name, chunks)
+    assert ret.search("加退選", k=2).hits[0].chunk_id == "fake-xuanke#art3"
+    assert ret.search("不及格", k=2).hits[0].chunk_id == "fake-xueze#art1"
+
+
+def test_expansion_variant_requires_expansions_file(chunks, tmp_path):
+    with pytest.raises(FileNotFoundError):
+        presets.build("bm25-exp", chunks, expansions=tmp_path / "missing.jsonl")
+    # 不用問法的設定不會去讀檔
+    presets.build("bm25-title", chunks, expansions=tmp_path / "missing.jsonl")
