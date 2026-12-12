@@ -119,6 +119,23 @@ describe('Feedback', () => {
     expect(sentBody(fetchMock)).toEqual({ request_id: RID, rating: 'down' })
   })
 
+  it('scrolls the reason form into view when it opens, not when it closes', async () => {
+    const scroll = vi.spyOn(Element.prototype, 'scrollIntoView')
+    const { user } = setup()
+    const down = screen.getByRole('button', { name: '沒幫助' })
+
+    await user.click(down)
+    await waitFor(() => expect(scroll).toHaveBeenCalledWith({ block: 'nearest', behavior: 'auto' }))
+    expect(scroll.mock.contexts[0]).toContainElement(
+      screen.getByRole('button', { name: '送出回饋' }),
+    )
+
+    await user.click(down)
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(scroll).toHaveBeenCalledTimes(1)
+    scroll.mockRestore()
+  })
+
   it('copies the answer', async () => {
     const { user, onToast } = setup()
     await user.click(screen.getByRole('button', { name: '複製回答' }))

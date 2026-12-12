@@ -3,6 +3,7 @@
 import logging
 import re
 import time
+from collections.abc import Sequence
 
 from regrag.llm.client import LLMClient
 from regrag.llm.parsing import LLMOutputError, parse_llm_output
@@ -23,6 +24,7 @@ def generate(
     started_at: float,
     *,
     include_chapter: bool = True,
+    programs: Sequence[str] = (),
 ) -> Answer:
     """把檢索結果全部交給 LLM 回答，組成通過合約驗證的 Answer。
 
@@ -36,12 +38,13 @@ def generate(
 
     started_at：answer() 開始時的 time.perf_counter()。合約規定 latency_ms 量 answer() 端到端。
     include_chapter：prompt 是否帶篇章名，給「有無 chapter」的端到端比較用。
+    programs：提問者的學制，寫進 prompt；不改 Answer.query。
     """
     hits = retrieval.hits
     if not hits:
         return _refuse(retrieval, llm.model, started_at, "no_hits")
 
-    prompt = build_prompt(retrieval.query, hits, include_chapter=include_chapter)
+    prompt = build_prompt(retrieval.query, hits, include_chapter=include_chapter, programs=programs)
     raw = llm.complete(prompt)
     output = parse_llm_output(raw)
     if output.refused:

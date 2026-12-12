@@ -197,3 +197,32 @@ def test_cli_says_when_check_files_are_missing(tmp_path, capsys):
     argv = ["--run", str(RUN), "--qrels", str(QRELS), "--queries", missing, "--chunks", missing]
     assert main(argv) == 0
     assert f"未檢查：找不到 {missing}" in capsys.readouterr().out
+
+
+def test_evaluate_supports_extended_recall_and_mrr_cutoffs():
+    ranking = [f"fake-a#art{i}" for i in range(1, 26)]
+    qrels = {"fake-q1": {"fake-a#art6": 1, "fake-a#art15": 2}}
+    metrics = ("recall@5", "recall@10", "recall@20", "recall@50", "mrr@5", "mrr@10")
+    s = evaluate({"fake-q1": ranking}, qrels, metrics=metrics)["fake-q1"]
+    assert s["recall@5"] == 0.0
+    assert s["recall@10"] == 0.5
+    assert s["recall@20"] == 1.0
+    assert s["recall@50"] == 1.0
+    assert s["mrr@5"] == 0.0
+    assert s["mrr@10"] == pytest.approx(1 / 6)
+    means = mean_scores({"fake-q1": s}, metrics=metrics)
+    assert means["recall@20"] == 1.0
+    with pytest.raises(ValueError, match="不支援的指標"):
+        evaluate({"fake-q1": ranking}, qrels, metrics=("bad_metric",))
+    with pytest.raises(ValueError, match="不支援的指標"):
+        evaluate({"fake-q1": ranking}, qrels, metrics=("mrr@0",))
+
+
+def test_evaluate_supports_arbitrary_ndcg_cutoff():
+    ranking = ["fake-a#art1", "fake-a#art2", "fake-a#art3"]
+    qrels = {"fake-q1": {"fake-a#art2": 2}}
+    s = evaluate({"fake-q1": ranking}, qrels, metrics=("ndcg@1", "ndcg@2"))["fake-q1"]
+    assert s["ndcg@1"] == 0.0
+    assert s["ndcg@2"] == pytest.approx(0.630930, abs=1e-6)
+    with pytest.raises(ValueError, match="不支援的指標"):
+        evaluate({"fake-q1": ranking}, qrels, metrics=("ndcg@0",))

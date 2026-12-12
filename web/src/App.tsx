@@ -13,6 +13,7 @@ import { Hero } from '@/features/home/Hero'
 import { JumpPill } from '@/features/nav/JumpPill'
 import { QuestionRail } from '@/features/nav/QuestionRail'
 import { useThreadScroll } from '@/features/nav/useThreadScroll'
+import { ProgramSelect } from '@/features/program/ProgramSelect'
 import { FETCHED_DATE, REGULATIONS } from '@/features/regulations/regulations'
 import { RegulationsDrawer } from '@/features/regulations/RegulationsDrawer'
 import { ThreadTurn } from '@/features/thread/ThreadTurn'
@@ -28,7 +29,7 @@ const PLACEHOLDER_NEXT = '新問題請寫完整，我不會記得上一題'
 export default function App({ debug = false }: { debug?: boolean }) {
   const history = useHistory()
   const { turns, expandedTurnId, busy, canUndo, ask, retry, clear, undo } = history
-  const { choose, rechoose, cancelRechoose } = history
+  const { choose, rechoose, cancelRechoose, defaultProgram, setDefaultProgram } = history
   const toast = useToast()
   const [docsOpener, setDocsOpener] = useState<HTMLElement | null>(null)
   const scrollerRef = useRef<HTMLDivElement>(null)
@@ -66,6 +67,7 @@ export default function App({ debug = false }: { debug?: boolean }) {
       )}
     >
       <Header>
+        <ProgramSelect value={defaultProgram} onChange={setDefaultProgram} />
         <button
           type="button"
           aria-disabled={busy}

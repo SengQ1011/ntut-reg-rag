@@ -8,11 +8,11 @@ from regrag.llm import backends
 from regrag.llm.backends import Backend
 from regrag.llm.generate import generate
 from regrag.llm.programs import (
-    PROGRAMS,
     Clarification,
     ProgramChoice,
+    add_borrowed,
+    borrows,
     keep_programs,
-    needs_clarification,
     ordered,
     plan_for,
 )
@@ -31,6 +31,7 @@ def answer_steps(
     *,
     program: ProgramChoice | None = None,
     clarify: bool = False,
+    default_program: ProgramChoice | None = None,
 ) -> Iterator[Step]:
     """和 answer() 同一套流程，但分兩步交出：先 RetrievalResult，再 Answer 或 Clarification。
 
@@ -38,28 +39,34 @@ def answer_steps(
     所以 Answer.latency_ms 仍然是 answer() 端到端的意義（含 search）。
     參數或 client 有問題時，第一次取值就丟例外，不會先做檢索。
 
-    program：使用者選的學制，學制名稱加在問題前面再檢索，只留該學制和不分學制的條文；
-    「全部」照原樣回答。
-    clarify：沒選學制時，問題寫了學制就照它篩，說法不明確或前 k 條混了多個學制就交出
+    program：使用者為這題選的學制；「全部」照原樣回答。
+    default_program：使用者記住的學制，問題裡沒寫學制時用它。
+    clarify：問題的說法模糊（例如「研究生」）又對不上 default_program 時，交出
     Clarification（不呼叫 LLM）。預設 False，answer() 的行為和以前一樣。
+    篩學制時只留該學制和不分學制的條文，優先順序見 programs.plan_for。
+    研究所、碩專另外補上學則寫「比照」大學部的條文。
     """
     started_at = time.perf_counter()
     if k < 1:
         raise ValueError(f"k 必須 >= 1，收到 {k}")
     client = backends.make_client(backend)
-    plan = plan_for(query, program, clarify)
+    plan = plan_for(query, program, clarify, default_program)
     if plan.filter is None:
         result = retrieval.search(plan.search_query, k=k)
     else:
         pool = retrieval.search(plan.search_query, k=max(k, PROGRAM_POOL_K))
-        result = keep_programs(pool, plan.filter, k)
+        if borrows(plan.filter):
+            same = plan.search_query == query
+            plain = pool if same else retrieval.search(query, k=max(k, PROGRAM_POOL_K))
+            result = add_borrowed(pool, plain, plan.filter, k)
+        else:
+            result = keep_programs(pool, plan.filter, k)
     yield result
     if plan.ask is not None:
         yield Clarification(tuple(ordered(plan.ask)))
-    elif plan.check_hits and needs_clarification(result.hits):
-        yield Clarification(PROGRAMS)
     else:
-        yield generate(result, client, started_at)
+        programs = ordered(plan.filter or frozenset())
+        yield generate(result, client, started_at, programs=programs)
 
 
 def answer(query: str, k: int = 5, backend: Backend = "ollama") -> Answer:
