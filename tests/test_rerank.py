@@ -2,11 +2,14 @@
 
 import builtins
 import sys
+import threading
+import time
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
+from regrag import retrieval
 from regrag.ingest import load_chunks
 from regrag.retrieval import presets, rerank
 from regrag.retrieval.rerank import (
@@ -162,6 +165,12 @@ def test_rerank_validation_errors():
         r_bad_len.search("問題", k=0)
 
 
+@pytest.mark.parametrize(("name", "kwargs"), [("top_n", {"top_n": 0}), ("rrf_k", {"rrf_k": 0})])
+def test_rerank_hits_rejects_bad_params(name: str, kwargs: dict[str, int]):
+    with pytest.raises(ValueError, match=name):
+        rerank.rerank_hits("問題", _result(2).hits, lambda q, docs: [1.0] * len(docs), **kwargs)
+
+
 def test_make_cross_encoder_scorer_missing_deps_raises_clear_error(monkeypatch):
     real_import = builtins.__import__
 
@@ -220,11 +229,21 @@ def _block_torch(monkeypatch):
 def test_cuda_available_follows_torch(monkeypatch, available: bool):
     fake_torch = SimpleNamespace(cuda=SimpleNamespace(is_available=lambda: available))
     monkeypatch.setitem(sys.modules, "torch", fake_torch)
+    monkeypatch.setattr(rerank, "find_spec", lambda name: object())
     assert rerank.cuda_available() is available
+
+
+def test_cuda_available_is_false_without_transformers(monkeypatch):
+    """只裝了 CUDA 版 torch、沒裝 rerank extra 時不能開啟重排，否則第一題才報錯。"""
+    fake_torch = SimpleNamespace(cuda=SimpleNamespace(is_available=lambda: True))
+    monkeypatch.setitem(sys.modules, "torch", fake_torch)
+    monkeypatch.setattr(rerank, "find_spec", lambda name: None)
+    assert rerank.cuda_available() is False
 
 
 def test_cuda_available_is_false_without_torch(monkeypatch):
     _block_torch(monkeypatch)
+    monkeypatch.setattr(rerank, "find_spec", lambda name: object())
     assert rerank.cuda_available() is False
 
 
@@ -298,3 +317,131 @@ def test_build_with_injected_scorer_ignores_cuda(monkeypatch):
         scorer=lambda query, docs: [0.0] * len(docs),
     )
     assert isinstance(got, RerankRetriever)
+
+
+# ---- 正式問答用的入口 rerank_enabled()、rerank_result() ----
+
+
+def _result(n: int) -> RetrievalResult:
+    return _StubBaseRetriever([_make_chunk(i) for i in range(1, n + 1)]).search("問題", k=n)
+
+
+def _fail_loader(**kwargs):
+    raise AssertionError("不應載入重排模型")
+
+
+def test_rerank_entry_is_exported():
+    assert retrieval.rerank_result is rerank.rerank_result
+    assert retrieval.rerank_enabled is rerank.rerank_enabled
+
+
+def test_rerank_result_matches_rrf_variant():
+    """入口和消融變體用同一套排序，分數與名次都相同。"""
+
+    def scorer(query, docs):
+        return [float(i) for i in range(len(docs))]
+
+    base = _StubBaseRetriever([_make_chunk(i) for i in range(1, 26)])
+    expected = RerankRetriever(base, scorer, top_n=20, rrf_k=60).search("問題", k=25)
+    rerank.set_scorer(scorer)
+    pool = _result(25)
+
+    got = rerank.rerank_result(pool, k=25)
+
+    assert got.hits == expected.hits
+    assert got.latency_ms == pool.latency_ms
+    assert rerank.rerank_result(pool, k=5).hits == expected.hits[:5]
+
+
+def test_rerank_result_uses_list_position_after_filtering():
+    """篩選後 rank 可能不連續，BM25 名次以清單位置為準。"""
+    full = _result(6)
+    filtered = full.model_copy(update={"hits": full.hits[3:]})
+    rerank.set_scorer(lambda query, docs: [1.0, 2.0, 3.0])
+    hits = rerank.rerank_result(filtered, k=3).hits
+    assert hits[0].score == pytest.approx(1 / 61 + 1 / 63)
+    assert [h.rank for h in hits] == [1, 2, 3]
+
+
+def test_rerank_result_without_hits_skips_model(monkeypatch):
+    monkeypatch.setenv(rerank.RERANK_ENV, "1")
+    monkeypatch.setattr(rerank, "cuda_available", lambda: True)
+    monkeypatch.setattr(rerank, "make_cross_encoder_scorer", _fail_loader)
+    empty = _result(0)
+    assert rerank.rerank_result(empty, k=5) == empty
+
+
+def test_rerank_result_rejects_bad_k():
+    with pytest.raises(ValueError, match="k 必須"):
+        rerank.rerank_result(_result(2), k=0)
+
+
+@pytest.mark.parametrize("value", [None, "", "0", " 0 "])
+def test_rerank_disabled_never_checks_cuda(monkeypatch, value: str | None):
+    def fail() -> bool:
+        raise AssertionError("開關關閉時不應檢查 CUDA")
+
+    if value is not None:
+        monkeypatch.setenv(rerank.RERANK_ENV, value)
+    monkeypatch.setattr(rerank, "cuda_available", fail)
+    monkeypatch.setattr(rerank, "make_cross_encoder_scorer", _fail_loader)
+    pool = _result(6)
+    assert rerank.rerank_enabled() is False
+    assert rerank.rerank_result(pool, k=5).hits == pool.hits[:5]
+
+
+def test_rerank_without_cuda_warns_once_and_keeps_order(monkeypatch, caplog):
+    monkeypatch.setenv(rerank.RERANK_ENV, "1")
+    monkeypatch.setattr(rerank, "cuda_available", lambda: False)
+    monkeypatch.setattr(rerank, "make_cross_encoder_scorer", _fail_loader)
+    pool = _result(6)
+    for _ in range(2):
+        assert rerank.rerank_enabled() is False
+        assert rerank.rerank_result(pool, k=5).hits == pool.hits[:5]
+    assert caplog.text.count("CUDA") == 1
+
+
+def test_rerank_env_rejects_unknown_value(monkeypatch):
+    monkeypatch.setenv(rerank.RERANK_ENV, "yes")
+    with pytest.raises(ValueError, match="REGRAG_RERANK"):
+        rerank.rerank_enabled()
+
+
+def test_concurrent_requests_load_once_and_score_one_at_a_time(monkeypatch):
+    loads: list[str] = []
+    active = 0
+    overlapped = False
+
+    def scorer(query, docs):
+        nonlocal active, overlapped
+        active += 1
+        overlapped |= active > 1
+        time.sleep(0.005)
+        active -= 1
+        return [0.0] * len(docs)
+
+    def loader(*, device: str):
+        loads.append(device)
+        time.sleep(0.02)
+        return scorer
+
+    monkeypatch.setenv(rerank.RERANK_ENV, "1")
+    monkeypatch.setattr(rerank, "cuda_available", lambda: True)
+    monkeypatch.setattr(rerank, "make_cross_encoder_scorer", loader)
+    pool = _result(3)
+    barrier = threading.Barrier(8)
+    done: list[RetrievalResult] = []
+
+    def worker() -> None:
+        barrier.wait()
+        done.append(rerank.rerank_result(pool, k=2))
+
+    threads = [threading.Thread(target=worker) for _ in range(8)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+
+    assert loads == ["cuda"]
+    assert len(done) == 8
+    assert not overlapped

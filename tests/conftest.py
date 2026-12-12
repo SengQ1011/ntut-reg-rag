@@ -1,11 +1,12 @@
 """共用的測試資料：用 fixtures/chunks.jsonl 的假條文組出假的檢索結果。"""
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import pytest
 
 from regrag.ingest import load_chunks
+from regrag.retrieval import rerank as rerank_module
 from regrag.schemas import Chunk, Hit, RetrievalResult
 
 FIX = Path(__file__).parent / "fixtures"
@@ -20,6 +21,15 @@ def _build_retrieval(query: str, chunks: list[Chunk]) -> RetrievalResult:
         for i, c in enumerate(chunks)
     ]
     return RetrievalResult(query=query, retriever="bm25", hits=hits, latency_ms=1.0)
+
+
+@pytest.fixture(autouse=True)
+def reset_reranker(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """本機設了 REGRAG_RERANK 時測試也不載入模型；每個測試前後都清掉打分函式。"""
+    monkeypatch.delenv(rerank_module.RERANK_ENV, raising=False)
+    rerank_module.set_scorer(None)
+    yield
+    rerank_module.set_scorer(None)
 
 
 @pytest.fixture
