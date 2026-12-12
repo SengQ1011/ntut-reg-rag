@@ -209,8 +209,10 @@ def _applies_to(chunk: Chunk, programs: frozenset[Program]) -> bool:
     return bool((limited | _BORROWED.get(chunk.chunk_id, frozenset())) & programs)
 
 
-def keep_programs(result: RetrievalResult, programs: frozenset[Program], k: int) -> RetrievalResult:
-    """去掉只給其他學制的條文，取前 k 條並重新編 rank。不分學制的條文都保留。"""
+def keep_programs(
+    result: RetrievalResult, programs: frozenset[Program], k: int | None = None
+) -> RetrievalResult:
+    """去掉只給其他學制的條文，取前 k 條（None 代表全部）並重新編 rank。不分學制的條文都保留。"""
     kept = [hit for hit in result.hits if _applies_to(hit.chunk, programs)][:k]
     hits = [hit.model_copy(update={"rank": rank}) for rank, hit in enumerate(kept, start=1)]
     return result.model_copy(update={"hits": hits})
@@ -222,17 +224,26 @@ def borrows(programs: frozenset[Program]) -> bool:
 
 
 def add_borrowed(
-    pool: RetrievalResult, plain: RetrievalResult, programs: frozenset[Program], k: int
+    result: RetrievalResult,
+    pool: RetrievalResult,
+    plain: RetrievalResult,
+    programs: frozenset[Program],
+    k: int,
+    *,
+    reranked: bool = False,
 ) -> RetrievalResult:
-    """照學制篩完取前 k 條，再補上被比照的條文。
+    """在照學制篩完（有重排時已重排）的前 k 條 result 裡，補上被比照的條文。
 
     pool 是實際檢索的結果，plain 是用原問題檢索的結果（沒加學制名稱時兩者相同）。
     被比照的條文原文沒有學制名稱，加了名稱常排不進前 k，所以看 plain。
     plain 的前 k 條有被比照的條文時，「比照」那條和它們排到最前面，擠掉最後幾條。
+    reranked：result 重排過時，靠重排才進前 k 條的被比照條文也一樣處理。
     順序不能反過來：排在後面時，模型常照著內容回答，citations 卻填成別條。
     """
-    result = keep_programs(pool, programs, k)
     top = keep_programs(plain, programs, k).hits
+    if reranked:
+        seen = {h.chunk_id for h in top}
+        top = [*top, *(h for h in result.hits if h.chunk_id not in seen)]
     borrowed = [h for h in top if _BORROWED.get(h.chunk_id, frozenset()) & programs]
     if not borrowed:
         return result
