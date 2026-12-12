@@ -179,3 +179,25 @@ def test_report_compares_rerank_against_bm25_exp():
     text = run_ablation.report(results)
     assert "bm25-exp-rerank 相對 bm25-exp（recall@5）" in text
     assert "退步 1：dev-001" in text
+
+
+def test_rerank_config_without_cuda_refuses_to_write_mislabeled_run(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(presets, "cuda_available", lambda: False)
+    with pytest.raises(SystemExit):
+        run_ablation.main(_args(tmp_path, "--config", "bm25-exp-rerank-rrf"))
+    assert "--device cpu" in capsys.readouterr().err
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_rerank_config_with_explicit_cpu_still_reranks(tmp_path, monkeypatch):
+    devices: list[str] = []
+
+    def fake_scorer(*, device: str):
+        devices.append(device)
+        return lambda query, docs: [0.0] * len(docs)
+
+    monkeypatch.setattr(presets, "cuda_available", lambda: False)
+    monkeypatch.setattr(run_ablation, "make_cross_encoder_scorer", fake_scorer)
+    run_ablation.main(_args(tmp_path, "--config", "bm25-exp-rerank-rrf", "--device", "cpu"))
+    assert devices == ["cpu"]
+    assert [p.name for p in tmp_path.iterdir()] == ["bm25-exp-rerank-rrf.trec"]

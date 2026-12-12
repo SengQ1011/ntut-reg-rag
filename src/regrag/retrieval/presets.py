@@ -9,7 +9,8 @@
   bm25f-exp-rrf、bm25-prf、bm25-unigram、bm25-fold：消融實驗變體。列在 ABLATION_NAMES，
   不在 PRESET_NAMES 裡，build_index.py 與 run_retrieval.py 的預設不受影響。
 - bm25-exp-rerank、bm25-exp-rerank-rrf：重排消融變體，列在 RERANK_VARIANTS，
-  需另外指定（不進 PRESET_NAMES 或預設 ABLATION_NAMES）。
+  需另外指定（不進 PRESET_NAMES 或預設 ABLATION_NAMES）。device="auto" 又沒有 CUDA 時
+  build() 改建 bm25-exp，實際使用的設定用 resolve_rerank() 查。
 
 索引存成 JSON（index/{preset}.json），附「指紋」：索引用的文字（條文＋篇章名）、詞庫內容、
 斷詞設定與斷詞版本（bm25.TOKENIZER_VERSION）、k1、b
@@ -19,6 +20,7 @@
 
 import hashlib
 import json
+import sys
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -56,6 +58,7 @@ from regrag.retrieval.rerank import (
     DEFAULT_RRF_K,
     RerankRetriever,
     RerankScorer,
+    cuda_available,
     make_cross_encoder_scorer,
 )
 from regrag.schemas import Chunk
@@ -82,6 +85,8 @@ _EXTRA_VARIANTS = (
 )
 # 重排變體需額外指定，不放進預設清單
 RERANK_VARIANTS = ("bm25-exp-rerank", "bm25-exp-rerank-rrf")
+# 重排的底層設定，沒有 CUDA 時也退回這個
+RERANK_BASE = "bm25-exp"
 EXPANSION_VARIANTS = frozenset(
     {"bm25-exp", "bm25-exp-title", "bm25f-exp", "bm25f-exp-rrf", *RERANK_VARIANTS}
 )
@@ -184,6 +189,16 @@ def fingerprint(preset: Preset, chunks: Sequence[Chunk], k1: float, b: float) ->
     return h.hexdigest()
 
 
+def resolve_rerank(name: str, device: str = "auto") -> str:
+    """回傳實際會使用的設定名稱。
+
+    重排變體在 device="auto" 且沒有 CUDA 時退回 RERANK_BASE；明確指定 device 或其他設定照原名回傳。
+    """
+    if name in RERANK_VARIANTS and device == "auto" and not cuda_available():
+        return RERANK_BASE
+    return name
+
+
 def build(
     name: str,
     chunks: Sequence[Chunk],
@@ -197,8 +212,19 @@ def build(
     rerank_top_n: int = DEFAULT_RERANK_TOP_N,
     device: str = "auto",
 ) -> Retriever:
+    """依設定名稱建立檢索器。
+
+    重排變體沒有傳入 scorer 時依 resolve_rerank() 決定要不要重排；退回時不載入模型，
+    並在 stderr 印出實際使用的設定。
+    """
     if name in RERANK_VARIANTS:
-        base_ret = build("bm25-exp", chunks, k1, b, expansions=expansions)
+        base_ret = build(RERANK_BASE, chunks, k1, b, expansions=expansions)
+        if scorer is None and (resolved := resolve_rerank(name, device)) != name:
+            print(
+                f"rerank: 沒有可用的 CUDA（或未安裝 rerank extra），{name} 改用 {resolved}",
+                file=sys.stderr,
+            )
+            return base_ret
         active_scorer = scorer if scorer is not None else make_cross_encoder_scorer(device=device)
         rrf_k = DEFAULT_RRF_K if name == "bm25-exp-rerank-rrf" else None
         return RerankRetriever(

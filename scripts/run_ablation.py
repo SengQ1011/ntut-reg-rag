@@ -38,6 +38,7 @@ from regrag.retrieval.presets import (
     EXPANSION_VARIANTS,
     RERANK_VARIANTS,
     build,
+    resolve_rerank,
 )
 from regrag.retrieval.rerank import DEFAULT_RERANK_TOP_N, make_cross_encoder_scorer
 from regrag.retrieval.runfile import run_queries, trec_lines, write_run
@@ -224,7 +225,7 @@ def main(argv: list[str] | None = None) -> None:
         "--device",
         default="auto",
         choices=("auto", "cpu", "cuda"),
-        help="重排模型執行裝置（僅 RERANK_VARIANTS 使用；auto 在有 CUDA 時用 fp16）",
+        help="重排模型執行裝置（僅 RERANK_VARIANTS 使用；auto 需要 CUDA，要用 CPU 重排請指定 cpu）",
     )
     ap.add_argument(
         "--rerank-top-n",
@@ -235,6 +236,9 @@ def main(argv: list[str] | None = None) -> None:
     args = ap.parse_args(argv)
     if args.bm25f_cv and not args.qrels:
         ap.error("--bm25f-cv 需要搭配 --qrels")
+    # 退回不重排會讓 run 檔的名稱和內容不符，所以直接報錯
+    if any(resolve_rerank(name, args.device) != name for name in args.config):
+        ap.error("沒有可用的 CUDA（或未安裝 rerank extra）；要用 CPU 重排請加 --device cpu")
 
     chunks = load_chunks(args.chunks)
     queries = load_queries(args.queries)

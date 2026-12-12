@@ -1,12 +1,14 @@
 """重排檢索器測試。只用 fake- 假資料與假打分函式，不載入模型、不連網。"""
 
 import builtins
+import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 from regrag.ingest import load_chunks
-from regrag.retrieval import presets
+from regrag.retrieval import presets, rerank
 from regrag.retrieval.rerank import (
     RerankRetriever,
     make_cross_encoder_scorer,
@@ -201,3 +203,98 @@ def test_presets_rerank_variants_are_opt_in_and_buildable(tmp_path):
         assert res.hits
         with pytest.raises(ValueError, match="不支援索引存檔"):
             presets.save_index(name, chunks, tmp_path)
+
+
+def _block_torch(monkeypatch):
+    real_import = builtins.__import__
+
+    def fake_import(name, *args, **kwargs):
+        if name == "torch":
+            raise ImportError("no torch")
+        return real_import(name, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "__import__", fake_import)
+
+
+@pytest.mark.parametrize("available", [True, False])
+def test_cuda_available_follows_torch(monkeypatch, available: bool):
+    fake_torch = SimpleNamespace(cuda=SimpleNamespace(is_available=lambda: available))
+    monkeypatch.setitem(sys.modules, "torch", fake_torch)
+    assert rerank.cuda_available() is available
+
+
+def test_cuda_available_is_false_without_torch(monkeypatch):
+    _block_torch(monkeypatch)
+    assert rerank.cuda_available() is False
+
+
+@pytest.mark.parametrize("name", presets.RERANK_VARIANTS)
+@pytest.mark.parametrize(
+    ("device", "cuda", "reranks"),
+    [
+        ("auto", True, True),
+        ("auto", False, False),
+        ("cpu", False, True),
+        ("cuda", False, True),
+    ],
+)
+def test_resolve_rerank_falls_back_only_for_auto_without_cuda(
+    monkeypatch, name: str, device: str, cuda: bool, reranks: bool
+):
+    monkeypatch.setattr(presets, "cuda_available", lambda: cuda)
+    assert presets.resolve_rerank(name, device) == (name if reranks else "bm25-exp")
+
+
+def test_resolve_rerank_keeps_other_presets(monkeypatch):
+    monkeypatch.setattr(presets, "cuda_available", lambda: False)
+    assert presets.resolve_rerank("baseline", "auto") == "baseline"
+
+
+@pytest.mark.parametrize("name", presets.RERANK_VARIANTS)
+def test_build_without_cuda_returns_bm25_exp_and_never_loads_model(monkeypatch, capsys, name: str):
+    def fail(**kwargs):
+        raise AssertionError("不應載入重排模型")
+
+    monkeypatch.setattr(presets, "cuda_available", lambda: False)
+    monkeypatch.setattr(presets, "make_cross_encoder_scorer", fail)
+    chunks = load_chunks(FIX / "chunks.jsonl")
+    expansions = FIX / "expansions.jsonl"
+
+    got = presets.build(name, chunks, expansions=expansions)
+
+    expected = presets.build("bm25-exp", chunks, expansions=expansions)
+    assert not isinstance(got, RerankRetriever)
+    assert got.search("加退選").hits == expected.search("加退選").hits
+    err = capsys.readouterr().err
+    assert name in err and "bm25-exp" in err and "CUDA" in err
+
+
+@pytest.mark.parametrize(("device", "cuda"), [("auto", True), ("cpu", False)])
+def test_build_loads_model_with_cuda_or_explicit_cpu(monkeypatch, device: str, cuda: bool):
+    devices: list[str] = []
+
+    def fake_scorer(*, device: str):
+        devices.append(device)
+        return lambda query, docs: [0.0] * len(docs)
+
+    monkeypatch.setattr(presets, "cuda_available", lambda: cuda)
+    monkeypatch.setattr(presets, "make_cross_encoder_scorer", fake_scorer)
+    got = presets.build(
+        "bm25-exp-rerank-rrf",
+        load_chunks(FIX / "chunks.jsonl"),
+        expansions=FIX / "expansions.jsonl",
+        device=device,
+    )
+    assert isinstance(got, RerankRetriever)
+    assert devices == [device]
+
+
+def test_build_with_injected_scorer_ignores_cuda(monkeypatch):
+    monkeypatch.setattr(presets, "cuda_available", lambda: False)
+    got = presets.build(
+        "bm25-exp-rerank-rrf",
+        load_chunks(FIX / "chunks.jsonl"),
+        expansions=FIX / "expansions.jsonl",
+        scorer=lambda query, docs: [0.0] * len(docs),
+    )
+    assert isinstance(got, RerankRetriever)

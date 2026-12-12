@@ -111,6 +111,15 @@ class RerankRetriever:
         )
 
 
+def cuda_available() -> bool:
+    """目前環境能不能用 CUDA 跑重排模型；沒有安裝 torch 時回傳 False。"""
+    try:
+        import torch
+    except ImportError:
+        return False
+    return bool(torch.cuda.is_available())
+
+
 def make_cross_encoder_scorer(
     model_name: str = DEFAULT_RERANK_MODEL,
     *,

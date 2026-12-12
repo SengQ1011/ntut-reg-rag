@@ -122,6 +122,7 @@ dev 的 R@5 退步題只作記錄，不拿來調參：
 - [ ] ②③：有 GPU 但 VRAM 不足時怎麼處理。
 
 ## 待辦
-- [ ] 實作自動切換：沒有 CUDA 時退回 `bm25-exp`。目前的程式會改用 CPU 重排。
+- [x] 實作自動切換：沒有 CUDA 或沒有安裝 `rerank` extra 時，`presets.build()` 退回 `bm25-exp`，不載入重排模型，並在 stderr 印出實際設定。指定 `device="cpu"` 仍用 CPU 重排。`run_ablation.py` 不退回，會報錯並要求加 `--device cpu`，避免 run 檔名稱和內容不符。
+- [ ] 接進 `answer()` 時，用 `presets.resolve_rerank()` 取得實際設定並寫進 log。
 - [ ] 用 holdout 58 題量回答正確率、引用正確率與 10 題無解題的拒答率。
 - [ ] 在示範機用 RRF 版量 `answer()` 首字延遲，p95 不超過 3 秒。先載入重排模型，再讓 Ollama 重新載入 qwen3:8b，確認 `ollama ps` 仍是 100% GPU，VRAM 峰值不超過 7.5 GiB。這次實測的載入順序相反。
