@@ -5,6 +5,7 @@
 
 import logging
 import os
+import threading
 import time
 import uuid
 from collections.abc import Awaitable, Callable, Generator, Iterator
@@ -19,7 +20,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from starlette.concurrency import run_in_threadpool
 from starlette.types import Receive, Scope, Send
 
-from regrag import llm
+from regrag import llm, retrieval
 from regrag.api.errors import classify, error_info
 from regrag.api.feedback import FeedbackRequest
 from regrag.api.request_log import RequestLog
@@ -40,8 +41,12 @@ STATIC_DIR = Path(__file__).parent / "static"
 # 每個回應都帶；前端顯示錯誤時一起顯示，回報問題時拿它 grep request log
 REQUEST_ID_HEADER = "X-Request-ID"
 
-# (query, k, program, clarify, default_program)：/ask 不反問（回應一定是 Answer），/ask/stream 會
-StepsFn = Callable[[str, int, ProgramChoice | None, bool, ProgramChoice | None], Iterator[Step]]
+# (query, k, program, clarify, default_program, on_rerank)
+# /ask 不反問（回應一定是 Answer），/ask/stream 會；on_rerank 在這題重排過時被呼叫
+StepsFn = Callable[
+    [str, int, ProgramChoice | None, bool, ProgramChoice | None, Callable[[], None]],
+    Iterator[Step],
+]
 
 
 class ClosingStreamingResponse(StreamingResponse):
@@ -93,6 +98,7 @@ def _default_steps_fn(backend: Backend) -> StepsFn:
         program: ProgramChoice | None,
         clarify: bool,
         default_program: ProgramChoice | None,
+        on_rerank: Callable[[], None],
     ) -> Iterator[Step]:
         return llm.answer_steps(
             query,
@@ -101,6 +107,7 @@ def _default_steps_fn(backend: Backend) -> StepsFn:
             program=program,
             clarify=clarify,
             default_program=default_program,
+            on_rerank=on_rerank,
         )
 
     return run
@@ -116,6 +123,9 @@ def create_app(
     request_log 為 None 時不寫 log（測試預設如此）；正式啟動由 __main__ 傳入。
     """
     backend = None if steps_fn is not None else backend_from_env()
+    # 啟動時就判斷：開關打錯直接報錯，沒有 CUDA 的提醒也在這時印出
+    if steps_fn is None:
+        retrieval.rerank_enabled()
     run_steps = steps_fn or _default_steps_fn(backend or DEFAULT_BACKEND)
     app = FastAPI(title="ntut-reg-rag", version="0.1.0")
 
@@ -129,7 +139,12 @@ def create_app(
         return response
 
     def log_outcome(
-        endpoint: str, req: AskRequest, request_id: str, started: float, outcome: Outcome
+        endpoint: str,
+        req: AskRequest,
+        request_id: str,
+        started: float,
+        outcome: Outcome,
+        reranked: bool,
     ) -> None:
         if outcome.error is not None:
             err = classify(outcome.error)
@@ -159,6 +174,8 @@ def create_app(
                 req.default_program,
                 clarify=endpoint == "/ask/stream",  # /ask 不反問
             ),
+            # 這題實際有沒有重排，由 answer_steps 回報
+            "reranked": reranked,
             "status": outcome.status,
             "duration_ms": round((time.perf_counter() - started) * 1000, 1),
         }
@@ -182,11 +199,14 @@ def create_app(
     @app.post("/ask", response_model=Answer)
     def ask(req: AskRequest, request: Request) -> Answer:
         request_id, started = request.state.request_id, time.perf_counter()
-        retrieval: RetrievalResult | None = None
+        found: RetrievalResult | None = None
+        reranked = threading.Event()
         try:
-            for step in run_steps(req.query, req.k, req.program, False, req.default_program):
+            for step in run_steps(
+                req.query, req.k, req.program, False, req.default_program, reranked.set
+            ):
                 if isinstance(step, RetrievalResult):
-                    retrieval = step
+                    found = step
                 elif isinstance(step, Clarification):
                     raise RuntimeError("/ask 不反問，answer_steps 卻交出 Clarification")
                 else:
@@ -196,10 +216,11 @@ def create_app(
                 raise RuntimeError("answer_steps 沒有交出 Answer")
         except Exception as exc:
             err = classify(exc)
-            outcome = Outcome(err.status, retrieval=retrieval, error=exc)
-            log_outcome("/ask", req, request_id, started, outcome)
+            outcome = Outcome(err.status, retrieval=found, error=exc)
+            log_outcome("/ask", req, request_id, started, outcome, reranked.is_set())
             raise HTTPException(err.status, err.detail) from exc
-        log_outcome("/ask", req, request_id, started, Outcome(200, answer=answer))
+        outcome = Outcome(200, answer=answer)
+        log_outcome("/ask", req, request_id, started, outcome, reranked.is_set())
         return answer
 
     @app.post("/ask/stream")
@@ -207,11 +228,13 @@ def create_app(
         """先送檢索結果，再送回答。參數錯誤（422）在串流開始前就以一般 HTTP 錯誤回傳。"""
         request_id, started = request.state.request_id, time.perf_counter()
 
+        reranked = threading.Event()
+
         def on_done(outcome: Outcome) -> None:
-            log_outcome("/ask/stream", req, request_id, started, outcome)
+            log_outcome("/ask/stream", req, request_id, started, outcome, reranked.is_set())
 
         events = stream_answer(
-            run_steps(req.query, req.k, req.program, True, req.default_program),
+            run_steps(req.query, req.k, req.program, True, req.default_program, reranked.set),
             request_id,
             on_done,
             programs=applied_programs(req.query, req.program, req.default_program),

@@ -154,9 +154,11 @@ def test_answer_not_delivered_logs_client_closed(
 # 2.3 是現在的 uvicorn：斷線由 receive 收到 http.disconnect 得知。
 # 2.4 起改成 send 丟 OSError、Starlette 轉成 ClientDisconnect，回應的 background 不會執行；
 # 兩條路都要測，升級 uvicorn 後才不會悄悄退回等 GC 才記 499
+@pytest.mark.parametrize("reranked", [True, False])
 @pytest.mark.parametrize("spec_version", ["2.3", "2.4"])
 def test_client_leaving_while_generating_logs_client_closed(
     spec_version: str,
+    reranked: bool,
     retrieval: RetrievalResult,
     answer: Answer,
     log_dir,
@@ -175,7 +177,11 @@ def test_client_leaving_while_generating_logs_client_closed(
 
     monkeypatch.setattr(app_module, "stream_answer", holding)
 
-    def steps(query: str, k: int, program: str | None, clarify: bool, default: str | None):
+    def steps(
+        query: str, k: int, program: str | None, clarify: bool, default: str | None, on_rerank
+    ):
+        if reranked:
+            on_rerank()
         yield retrieval
         client_left.wait(timeout=5)  # 模擬 LLM 還在跑的時候使用者離開
         yield answer
@@ -226,6 +232,7 @@ def test_client_leaving_while_generating_logs_client_closed(
     assert held  # 確定走的是 /ask/stream
     (record,) = read_log()
     assert record["status"] == CLIENT_CLOSED
+    assert record["reranked"] is reranked
     assert "answer" in record  # 生出了什麼卻沒送到，也留著
 
 

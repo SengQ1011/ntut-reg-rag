@@ -80,6 +80,7 @@ class FakeSteps:
         program: ProgramChoice | None = None,
         clarify: bool = False,
         default_program: ProgramChoice | None = None,
+        on_rerank: Callable[[], None] | None = None,
     ) -> Iterator[Step]:
         self.calls.append((query, k))
         self.defaults.append(default_program)
