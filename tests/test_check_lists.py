@@ -81,6 +81,14 @@ def test_snapshot_watches_borrowed_articles_outside_leave_chapters(
     assert "fake-xueze#art1" in script.take_snapshot(BASE)["articles"]
 
 
+def test_snapshot_watches_referrers_outside_leave_chapters(
+    script: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(script, "REFERRERS", {"fake-xueze#art1": "研究所"})
+
+    assert "fake-xueze#art1" in script.take_snapshot(BASE)["articles"]
+
+
 def test_unchanged_data_passes(script: ModuleType, tmp_path: Path) -> None:
     assert _run(script, tmp_path, BASE, "--update") == 0
 

@@ -4,6 +4,10 @@
 清單裡的 id 找不到、收錄或移除了法規、學則的請假休學章節或被比照的條文有增刪或改字。
 只負責提醒，要不要改清單由人決定。
 
+抓不到的情況：
+- 大學部在請假章節以外新增研究生該比照的條文（只監看 BORROWED 已列的條文）。
+- 清單裡的辦法內容修改，例如改了適用對象（辦法只記 doc_id 和名稱）。
+
 用法：
     uv run python scripts/check_lists.py           # 檢查
     uv run python scripts/check_lists.py --update  # 看過清單後，記下目前狀態
@@ -47,9 +51,9 @@ def listed_ids() -> dict[str, list[str]]:
 
 
 def _is_watched(chunk: Chunk) -> bool:
-    """學則裡大學部和研究所的請假章節，加上其他章節裡被比照的條文。"""
+    """學則裡大學部和研究所的請假章節，加上被比照和寫了比照的條文（不論在哪一章）。"""
     chapter = chunk.chapter or ""
-    if chunk.chunk_id in BORROWED:
+    if chunk.chunk_id in BORROWED or chunk.chunk_id in REFERRERS:
         return True
     return (
         chunk.doc_id == REGULATIONS_DOC_ID
