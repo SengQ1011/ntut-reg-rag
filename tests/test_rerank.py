@@ -81,6 +81,17 @@ def test_rerank_reorders_head_and_preserves_tail_order():
     assert res.retriever == "bm25"
 
 
+@pytest.mark.parametrize("rrf_k", [None, 60])
+def test_rerank_scores_decrease_past_top_n(rrf_k: int | None):
+    base = _StubBaseRetriever([_make_chunk(i) for i in range(1, 8)])
+    r = RerankRetriever(base, lambda q, docs: [-9.0, -5.0, -7.0], top_n=3, rrf_k=rrf_k)
+    hits = r.search("問題", k=7).hits
+    assert [h.chunk_id for h in hits[3:]] == [f"fake-doc#art{i}" for i in range(4, 8)]
+    scores = [h.score for h in hits]
+    assert scores == sorted(scores, reverse=True)
+    assert len(set(scores[2:])) == len(scores[2:])
+
+
 def test_rerank_k_less_than_top_n_still_fetches_top_n():
     chunks = [_make_chunk(i) for i in range(1, 6)]
     base = _StubBaseRetriever(chunks)

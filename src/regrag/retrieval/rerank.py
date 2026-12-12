@@ -27,8 +27,8 @@ def rerank_doc_text(chunk: Chunk) -> str:
 class RerankRetriever:
     """在底層檢索器前 top_n 名候選上重排；第 top_n 名之後照底層順序接在後面。
 
-    前 top_n 名的 Hit.score 為重排分數（或 RRF 分數），第 top_n+1 名之後保留底層分數。
-    兩段分數尺度不同，排序以 rank 為準。
+    前 top_n 名的 Hit.score 為重排分數（或 RRF 分數）；第 top_n+1 名之後從前段最低分逐名減 1，
+    只表示順序，不是底層分數。整份結果的分數不會隨 rank 上升。
     """
 
     def __init__(
@@ -93,6 +93,10 @@ class RerankRetriever:
             reranked_head = [
                 hit.model_copy(update={"score": _rrf_score(orig_idx)}) for orig_idx, hit in fused
             ]
+
+        # 底層分數的尺度不同，接在後面會比前段高，依 score 排序的工具會讀錯名次
+        floor = reranked_head[-1].score
+        tail = [hit.model_copy(update={"score": floor - i}) for i, hit in enumerate(tail, start=1)]
 
         combined: list[Hit] = [
             hit.model_copy(update={"rank": rank})
