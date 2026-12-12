@@ -14,9 +14,11 @@ from regrag.ingest.expand import (
     PROMPT_VERSION,
     build_prompt,
     chunk_text_hash,
+    coverage_problems,
     fill_expansions,
     load_expansion_records,
     load_expansions,
+    load_query_lookup,
     parse_queries,
     select_todo,
     write_expansions,
@@ -564,3 +566,77 @@ def test_main_prunes_orphans_when_requested(
     script.main()
     assert "移除 1 筆" in capsys.readouterr().err
     assert load_expansions(out) == {"fake-rules#art1": ["保留"]}
+
+
+# ---- load_query_lookup：建索引用，過期問法不給 ----
+
+
+def test_query_lookup_skips_stale_and_missing(tmp_path: Path) -> None:
+    chunks = _fake_chunks(4)
+    out = tmp_path / "expansions.jsonl"
+    write_expansions(
+        [
+            {
+                "chunk_id": chunks[0].chunk_id,
+                "queries": ["最新"],
+                "text_hash": chunk_text_hash(chunks[0]),
+            },
+            {"chunk_id": chunks[1].chunk_id, "queries": ["條文已改"], "text_hash": "oldhash"},
+            {"chunk_id": chunks[2].chunk_id, "queries": ["舊檔沒有hash"]},
+        ],
+        out,
+    )
+    lookup = load_query_lookup(out)
+    assert lookup(chunks[0]) == ["最新"]
+    assert lookup(chunks[1]) == []  # 條文修訂過，不用舊問法
+    assert lookup(chunks[2]) == ["舊檔沒有hash"]  # 沒記 hash 的舊紀錄照用
+    assert lookup(chunks[3]) == []  # 沒有紀錄
+
+
+def test_query_lookup_ignores_prompt_version(tmp_path: Path) -> None:
+    # prompt 版本舊只代表可以重產，問法本身仍對應現在的條文，照用
+    chunk = _fake_chunks(1)[0]
+    out = tmp_path / "expansions.jsonl"
+    write_expansions(
+        [
+            {
+                "chunk_id": chunk.chunk_id,
+                "queries": ["舊版prompt"],
+                "text_hash": chunk_text_hash(chunk),
+                "prompt_version": "v0",
+            }
+        ],
+        out,
+    )
+    assert load_query_lookup(out)(chunk) == ["舊版prompt"]
+
+
+def test_query_lookup_missing_file_raises(tmp_path: Path) -> None:
+    with pytest.raises(FileNotFoundError):
+        load_query_lookup(tmp_path / "missing.jsonl")
+
+
+def test_coverage_problems_lists_each_kind(tmp_path: Path) -> None:
+    chunks = _fake_chunks(4)
+    out = tmp_path / "expansions.jsonl"
+    write_expansions(
+        [
+            {"chunk_id": chunks[0].chunk_id, "queries": ["問"], "text_hash": "oldhash"},
+            {
+                "chunk_id": chunks[1].chunk_id,
+                "queries": ["問"],
+                "text_hash": chunk_text_hash(chunks[1]),
+                "prompt_version": "v0",
+            },
+            {"chunk_id": chunks[2].chunk_id, "queries": ["問"]},
+            {"chunk_id": "fake-none#art9", "queries": ["問"]},
+        ],
+        out,
+    )
+    problems = coverage_problems(chunks, load_expansion_records(out))
+    assert len(problems) == 4
+    assert problems[0].startswith("缺少問法 1 條")
+    assert problems[1].startswith("不在 chunks 的問法 1 條")
+    assert problems[2].startswith("條文內容已變更 1 條")
+    assert problems[3].startswith("prompt 版本不符 1 條")
+    assert coverage_problems(chunks[1:3], {c.chunk_id: ["問"] for c in chunks[1:3]}) == []

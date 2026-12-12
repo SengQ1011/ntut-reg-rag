@@ -1,6 +1,7 @@
 """② preset 與索引存取。只用 tests/fixtures 的假資料，索引寫到 tmp_path。"""
 
 import json
+import logging
 from pathlib import Path
 
 import pytest
@@ -79,6 +80,64 @@ def test_default_search_uses_bm25_preset(monkeypatch, tmp_path):
         result = bm25.search("被當", k=3)  # 只有靠口語擴展才找得到
         assert [h.chunk_id for h in result.hits] == ["fake-xueze#art1"]
         assert result.retriever == "bm25"
+    finally:
+        bm25.set_retriever(None)
+
+
+def test_default_search_reads_expansions_from_env(monkeypatch, tmp_path):
+    monkeypatch.setenv(bm25.CHUNKS_ENV, str(FIX / "chunks.jsonl"))
+    monkeypatch.setenv(bm25.INDEX_ENV, str(tmp_path))
+    monkeypatch.setenv(bm25.EXPANSIONS_ENV, str(EXPANSIONS))
+    bm25.set_retriever(None)
+    try:
+        # 「退學」只出現在假問法裡；沒讀到 REGRAG_EXPANSIONS 指定的檔就不會排第一
+        assert bm25.search("退學", k=1).hits[0].chunk_id == "fake-xueze#art1"
+    finally:
+        bm25.set_retriever(None)
+
+
+def test_default_search_warns_when_expansions_are_stale(monkeypatch, tmp_path, caplog):
+    # 條文修訂後忘了重產問法：search() 照常回答，但要留下 warning 讓人發現
+    stale = tmp_path / "expansions.jsonl"
+    stale.write_text(
+        '{"chunk_id": "fake-xueze#art1", "queries": ["會不會被退學"], "text_hash": "oldhash"}\n',
+        encoding="utf-8",
+    )
+    monkeypatch.setenv(bm25.CHUNKS_ENV, str(FIX / "chunks.jsonl"))
+    monkeypatch.setenv(bm25.INDEX_ENV, str(tmp_path / "index"))
+    monkeypatch.setenv(bm25.EXPANSIONS_ENV, str(stale))
+    bm25.set_retriever(None)
+    try:
+        with caplog.at_level(logging.WARNING, logger="regrag.retrieval.bm25"):
+            assert bm25.search("退學", k=1).hits
+        messages = [r.getMessage() for r in caplog.records]
+        assert any("缺少問法 1 條" in m for m in messages)
+        assert any("條文內容已變更 1 條" in m for m in messages)
+    finally:
+        bm25.set_retriever(None)
+
+
+def test_default_search_no_warning_when_expansions_match(monkeypatch, tmp_path, caplog):
+    monkeypatch.setenv(bm25.CHUNKS_ENV, str(FIX / "chunks.jsonl"))
+    monkeypatch.setenv(bm25.INDEX_ENV, str(tmp_path))
+    monkeypatch.setenv(bm25.EXPANSIONS_ENV, str(EXPANSIONS))
+    bm25.set_retriever(None)
+    try:
+        with caplog.at_level(logging.WARNING, logger="regrag.retrieval.bm25"):
+            bm25.search("退學", k=1)
+        assert not caplog.records
+    finally:
+        bm25.set_retriever(None)
+
+
+def test_default_search_missing_expansions_file_raises(monkeypatch, tmp_path):
+    monkeypatch.setenv(bm25.CHUNKS_ENV, str(FIX / "chunks.jsonl"))
+    monkeypatch.setenv(bm25.INDEX_ENV, str(tmp_path))
+    monkeypatch.setenv(bm25.EXPANSIONS_ENV, str(tmp_path / "missing.jsonl"))
+    bm25.set_retriever(None)
+    try:
+        with pytest.raises(FileNotFoundError):
+            bm25.search("退學", k=1)
     finally:
         bm25.set_retriever(None)
 
@@ -225,7 +284,7 @@ def test_doc_text_parts_do_not_form_bigrams_across_boundary(chunks):
 def test_ablation_names_are_separate_from_default_presets():
     assert presets.PRESET_NAMES == ("bm25", "baseline")
     assert presets.ABLATION_NAMES == (
-        "bm25",
+        "bm25-noexp",
         "bm25-exp",
         "bm25-title",
         "bm25-exp-title",
@@ -251,7 +310,7 @@ def test_ablation_names_are_separate_from_default_presets():
 )
 def test_variant_scores_added_content(chunks, name, query):
     assert all(query not in bm25.chapter_and_text(c) for c in chunks)
-    base = presets.build("bm25", chunks)
+    base = presets.build("bm25-noexp", chunks)
     variant = presets.build(name, chunks, expansions=EXPANSIONS)
     token_hits = [h for h in _hit_ids(variant, query)]
     assert token_hits, "變體應該找得到"
@@ -280,10 +339,10 @@ def test_expansion_change_changes_fingerprint(chunks, tmp_path):
     changed.write_text(
         EXPANSIONS.read_text(encoding="utf-8").replace("想換課要去哪裡弄", "換課"), encoding="utf-8"
     )
-    for name in ("bm25-exp", "bm25-exp-title"):
+    for name in ("bm25", "bm25-exp", "bm25-exp-title"):
         assert _fp(name, chunks) != _fp(name, chunks, changed)
     # 不含問法的設定不受問法檔影響
-    for name in ("bm25", "bm25-title"):
+    for name in ("bm25-noexp", "bm25-title"):
         assert _fp(name, chunks) == _fp(name, chunks, changed)
 
 
@@ -369,3 +428,62 @@ def test_expansion_variant_requires_expansions_file(chunks, tmp_path):
         presets.build("bm25-exp", chunks, expansions=tmp_path / "missing.jsonl")
     # 不用問法的設定不會去讀檔
     presets.build("bm25-title", chunks, expansions=tmp_path / "missing.jsonl")
+
+
+# ---- 正式版 bm25 含 doc2query 問法（ADR 0004）----
+
+
+def test_bm25_indexes_expansions(chunks):
+    # 「退學」只出現在 fake-xueze#art1 的假問法裡
+    assert all("退學" not in bm25.chapter_and_text(c) for c in chunks)
+    official = presets.build("bm25", chunks, expansions=EXPANSIONS).search("退學", k=5).hits
+    noexp = presets.build("bm25-noexp", chunks).search("退學", k=5).hits
+    assert official[0].chunk_id == "fake-xueze#art1"
+    score = {h.chunk_id: h.score for h in noexp}.get("fake-xueze#art1", 0.0)
+    assert official[0].score > score  # 「退學」這個詞只有問法裡有，不加問法只剩單字分數
+
+
+def test_bm25_ranks_same_as_bm25_exp_variant(chunks):
+    official = presets.build("bm25", chunks, expansions=EXPANSIONS)
+    variant = presets.build("bm25-exp", chunks, expansions=EXPANSIONS)
+    for query in ("退學", "加退選", "想換課"):
+        assert _ids(official, query) == _ids(variant, query)
+
+
+def test_bm25_without_expansions_falls_back_to_chapter_and_text(chunks, tmp_path):
+    # 問法檔裡沒有的條文（例如新增條文還沒產生問法）只索引篇章名＋條文
+    empty = tmp_path / "expansions.jsonl"
+    empty.write_text("", encoding="utf-8")
+    official = presets.build("bm25", chunks, expansions=empty)
+    noexp = presets.build("bm25-noexp", chunks)
+    assert _ids(official, "加退選") == _ids(noexp, "加退選")
+
+
+def test_bm25_missing_expansions_file_raises(chunks, tmp_path):
+    with pytest.raises(FileNotFoundError):
+        presets.build("bm25", chunks, expansions=tmp_path / "missing.jsonl")
+
+
+def test_saved_bm25_index_goes_stale_when_expansions_change(chunks, tmp_path):
+    changed = tmp_path / "expansions.jsonl"
+    changed.write_text(
+        EXPANSIONS.read_text(encoding="utf-8").replace("想換課要去哪裡弄", "換課"), encoding="utf-8"
+    )
+    presets.save_index("bm25", chunks, tmp_path, expansions=EXPANSIONS)
+    assert presets.load_index("bm25", chunks, tmp_path, expansions=EXPANSIONS) is not None
+    assert presets.load_index("bm25", chunks, tmp_path, expansions=changed) is None
+    loaded = presets.load_or_build("bm25", chunks, tmp_path, expansions=EXPANSIONS)
+    assert loaded.search("退學", k=1).hits[0].chunk_id == "fake-xueze#art1"
+
+
+def test_bm25_skips_expansions_of_amended_chunks(chunks, tmp_path):
+    # 條文修訂後 text_hash 對不上：正式版 bm25 不加舊問法，消融變體照舊全加
+    stale = tmp_path / "expansions.jsonl"
+    stale.write_text(
+        '{"chunk_id": "fake-xueze#art1", "queries": ["會不會被退學"], "text_hash": "oldhash"}\n',
+        encoding="utf-8",
+    )
+    target = next(c for c in chunks if c.chunk_id == "fake-xueze#art1")
+    official = presets.make_preset("bm25", expansions=stale)
+    assert "退學" not in official.doc_text(target)
+    assert official.doc_text(target) == bm25.chapter_and_text(target)

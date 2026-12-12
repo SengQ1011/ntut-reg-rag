@@ -1,4 +1,7 @@
-"""消融實驗：依設定名稱產生 run 檔，給 --qrels 時一併和 bm25 比較。
+"""消融實驗：依設定名稱產生 run 檔，給 --qrels 時一併和比較基準 bm25-noexp 比較。
+
+bm25-noexp 是不加問法的版本（#29 的正式版）；現在的正式版 bm25 已含問法
+（問法都沒過期時等同 bm25-exp）。
 
 用法：
   uv run python scripts/run_ablation.py
@@ -22,13 +25,8 @@ from regrag.evaluation.run_eval import (
     load_run,
     mean_scores,
 )
-from regrag.ingest import load_chunks
-from regrag.ingest.expand import (
-    PROMPT_VERSION,
-    ExpansionRecord,
-    chunk_text_hash,
-    load_expansion_records,
-)
+from regrag.ingest import coverage_problems, load_chunks, load_expansion_records
+from regrag.ingest.expand import PROMPT_VERSION, ExpansionRecord
 from regrag.retrieval.presets import (
     ABLATION_NAMES,
     DEFAULT_EXPANSIONS,
@@ -52,30 +50,7 @@ def check_coverage(
     prompt_version: str = PROMPT_VERSION,
 ) -> None:
     """問法檔要和 chunks 一一對應；缺漏、多出或條文／prompt 版本不符都代表資料過期。"""
-    ids = {c.chunk_id for c in chunks}
-    problems: list[str] = []
-    if missing := sorted(ids - expansions.keys()):
-        problems.append(f"缺少問法 {len(missing)} 條（例如 {missing[0]}）")
-    if unknown := sorted(expansions.keys() - ids):
-        problems.append(f"不在 chunks 的問法 {len(unknown)} 條（例如 {unknown[0]}）")
-    stale_text = [
-        c.chunk_id
-        for c in chunks
-        if isinstance(rec := expansions.get(c.chunk_id), ExpansionRecord)
-        and rec.text_hash is not None
-        and rec.text_hash != chunk_text_hash(c)
-    ]
-    if stale_text:
-        problems.append(f"條文內容已變更 {len(stale_text)} 條（例如 {stale_text[0]}）")
-    stale_prompt = [
-        c.chunk_id
-        for c in chunks
-        if isinstance(rec := expansions.get(c.chunk_id), ExpansionRecord)
-        and rec.prompt_version is not None
-        and rec.prompt_version != prompt_version
-    ]
-    if stale_prompt:
-        problems.append(f"prompt 版本不符 {len(stale_prompt)} 條（例如 {stale_prompt[0]}）")
+    problems = coverage_problems(chunks, expansions, prompt_version=prompt_version)
     if problems:
         raise ValueError("問法檔和 chunks 對不上：" + "；".join(problems))
 
@@ -204,7 +179,9 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--expansions", default=DEFAULT_EXPANSIONS)
     ap.add_argument("--out-dir", type=Path, default=Path("eval/runs/ablation"))
     ap.add_argument("--config", nargs="+", default=list(ABLATION_NAMES), choices=ABLATION_NAMES)
-    ap.add_argument("--qrels", help="給了就算指標並和 bm25 比較（會一併跑 bm25）")
+    ap.add_argument(
+        "--qrels", help=f"給了就算指標並和比較基準 {BASELINE} 比較（會一併跑 {BASELINE}）"
+    )
     ap.add_argument(
         "--bm25f-cv", action="store_true", help="搭配 --qrels 加跑 bm25f-exp 2-fold 權重選擇"
     )
