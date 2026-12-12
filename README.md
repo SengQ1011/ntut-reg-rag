@@ -59,6 +59,17 @@ uv run --env-file .env python -m regrag.ask "問題"
 - Gemini 只認 `GEMINI_API_KEY`。google-genai 原本會優先用 `GOOGLE_API_KEY`，
   我們不採用這個行為，以免電腦上剛好有設就用錯 key。
 
+### 檢索重排（選用，預設關閉）
+
+有 CUDA GPU 時可以開啟重排，做法與數據見 [ADR 0005](docs/decisions/0005-rerank.md)。第一次執行會下載重排模型。
+
+```bash
+REGRAG_RERANK=1 uv run --extra rerank python -m regrag.api                       # bash
+$env:REGRAG_RERANK="1"; uv run --extra rerank python -m regrag.api               # PowerShell
+```
+
+沒有 CUDA 時會印出提醒，照原本的檢索順序回答。每題實際有沒有重排記在 request log 的 `reranked`。
+
 ## 分工與模組
 
 | 模組 | 負責 | 位置 | 對外函式 |
