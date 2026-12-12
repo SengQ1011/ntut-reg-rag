@@ -1,4 +1,7 @@
-"""消融實驗：依設定名稱產生 run 檔，給 --qrels 時一併和 bm25 比較。
+"""消融實驗：依設定名稱產生 run 檔，給 --qrels 時一併和比較基準 bm25-noexp 比較。
+
+bm25-noexp 是不加問法的版本（#29 的正式版）；現在的正式版 bm25 已含問法
+（問法都沒過期時等同 bm25-exp）。
 
 用法：
   uv run python scripts/run_ablation.py
@@ -22,13 +25,8 @@ from regrag.evaluation.run_eval import (
     load_run,
     mean_scores,
 )
-from regrag.ingest import load_chunks
-from regrag.ingest.expand import (
-    PROMPT_VERSION,
-    ExpansionRecord,
-    coverage_problems,
-    load_expansion_records,
-)
+from regrag.ingest import coverage_problems, load_chunks, load_expansion_records
+from regrag.ingest.expand import PROMPT_VERSION, ExpansionRecord
 from regrag.retrieval.presets import (
     ABLATION_NAMES,
     DEFAULT_EXPANSIONS,
@@ -181,7 +179,9 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--expansions", default=DEFAULT_EXPANSIONS)
     ap.add_argument("--out-dir", type=Path, default=Path("eval/runs/ablation"))
     ap.add_argument("--config", nargs="+", default=list(ABLATION_NAMES), choices=ABLATION_NAMES)
-    ap.add_argument("--qrels", help="給了就算指標並和 bm25 比較（會一併跑 bm25）")
+    ap.add_argument(
+        "--qrels", help=f"給了就算指標並和比較基準 {BASELINE} 比較（會一併跑 {BASELINE}）"
+    )
     ap.add_argument(
         "--bm25f-cv", action="store_true", help="搭配 --qrels 加跑 bm25f-exp 2-fold 權重選擇"
     )

@@ -9,8 +9,7 @@ import argparse
 import os
 import time
 
-from regrag.ingest import load_chunks
-from regrag.ingest.expand import coverage_problems, load_expansion_records
+from regrag.ingest import coverage_problems, load_chunks, load_expansion_records
 from regrag.retrieval.bm25 import DEFAULT_INDEX_DIR, EXPANSIONS_ENV
 from regrag.retrieval.presets import DEFAULT_EXPANSIONS, PRESET_NAMES, save_index
 

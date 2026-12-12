@@ -1,6 +1,7 @@
 """② preset 與索引存取。只用 tests/fixtures 的假資料，索引寫到 tmp_path。"""
 
 import json
+import logging
 from pathlib import Path
 
 import pytest
@@ -91,6 +92,40 @@ def test_default_search_reads_expansions_from_env(monkeypatch, tmp_path):
     try:
         # 「退學」只出現在假問法裡；沒讀到 REGRAG_EXPANSIONS 指定的檔就不會排第一
         assert bm25.search("退學", k=1).hits[0].chunk_id == "fake-xueze#art1"
+    finally:
+        bm25.set_retriever(None)
+
+
+def test_default_search_warns_when_expansions_are_stale(monkeypatch, tmp_path, caplog):
+    # 條文修訂後忘了重產問法：search() 照常回答，但要留下 warning 讓人發現
+    stale = tmp_path / "expansions.jsonl"
+    stale.write_text(
+        '{"chunk_id": "fake-xueze#art1", "queries": ["會不會被退學"], "text_hash": "oldhash"}\n',
+        encoding="utf-8",
+    )
+    monkeypatch.setenv(bm25.CHUNKS_ENV, str(FIX / "chunks.jsonl"))
+    monkeypatch.setenv(bm25.INDEX_ENV, str(tmp_path / "index"))
+    monkeypatch.setenv(bm25.EXPANSIONS_ENV, str(stale))
+    bm25.set_retriever(None)
+    try:
+        with caplog.at_level(logging.WARNING, logger="regrag.retrieval.bm25"):
+            assert bm25.search("退學", k=1).hits
+        messages = [r.getMessage() for r in caplog.records]
+        assert any("缺少問法 1 條" in m for m in messages)
+        assert any("條文內容已變更 1 條" in m for m in messages)
+    finally:
+        bm25.set_retriever(None)
+
+
+def test_default_search_no_warning_when_expansions_match(monkeypatch, tmp_path, caplog):
+    monkeypatch.setenv(bm25.CHUNKS_ENV, str(FIX / "chunks.jsonl"))
+    monkeypatch.setenv(bm25.INDEX_ENV, str(tmp_path))
+    monkeypatch.setenv(bm25.EXPANSIONS_ENV, str(EXPANSIONS))
+    bm25.set_retriever(None)
+    try:
+        with caplog.at_level(logging.WARNING, logger="regrag.retrieval.bm25"):
+            bm25.search("退學", k=1)
+        assert not caplog.records
     finally:
         bm25.set_retriever(None)
 
