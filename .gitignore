@@ -12,3 +12,7 @@ index/
 logs/
 # 前端 build 產物（cd web && npm run build 產生），不進 repo
 src/regrag/api/static/
+
+# 評估產生的 TREC run 檔
+eval/runs/*.trec
+eval/runs/ablation/

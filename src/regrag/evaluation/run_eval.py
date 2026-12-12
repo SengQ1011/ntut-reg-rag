@@ -1,4 +1,4 @@
-"""讀 TREC run 檔與 qrels，算 Recall@5、MRR、nDCG@10。
+"""讀 TREC run 檔與 qrels，算 Recall@5、MRR、nDCG@10（亦支援 recall2@k、judged@k）。
 
 用法：uv run python -m regrag.evaluation.run_eval --run eval/runs/bm25.trec [--qrels eval/dev.qrels]
 
@@ -9,6 +9,8 @@
 - 只評 qrels 裡有相關條文的題目；run 裡多出來的 qid（例如無解題）忽略。
 - qrels 有、run 沒有的題目，三個指標都算 0，不會被跳過。
 - Recall@5 與 MRR：分數 >= 1 都算相關；nDCG@10 用 0／1／2 分級分數當 gain。
+- recall2@k 只算 2 分條文，沒有 2 分條文的題目會跳過（不計入平均）。
+- judged@k 算前 k 筆在 qrels 出現過（含 0 分）的比例，呼叫 evaluate() 時須傳入 judged。
 - run 依每行的 rank 欄排序（不是 score），和 ② 輸出的 rank 一致。
 """
 
@@ -16,7 +18,7 @@ import argparse
 import json
 import math
 from collections import defaultdict
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import TypeVar
 
@@ -25,15 +27,17 @@ from regrag.schemas import DevQuery
 
 T = TypeVar("T")
 Qrels = dict[str, dict[str, int]]  # qid → {chunk_id: 分數}
+Judged = dict[str, set[str]]  # qid → qrels 出現過的 chunk_id（含 0 分）
 Run = dict[str, list[str]]  # qid → 依 rank 排好的 chunk_id
 
 METRICS = ("recall@5", "mrr", "ndcg@10")
 MAX_GRADE = 2  # guidelines 的分級：0 不相關／1 相關但不夠／2 直接能答
 
 
-def load_qrels(path: str | Path) -> Qrels:
-    """讀 TREC qrels：`qid 0 chunk_id 分數`（0～2）。分數 0 的行不算相關，直接略過。"""
+def _read_qrels(path: str | Path) -> tuple[Qrels, Judged]:
+    """讀 TREC qrels 並驗證格式；同時回傳相關條文（>0 分）與所有已標註條文（含 0 分）。"""
     qrels: Qrels = defaultdict(dict)
+    judged: Judged = defaultdict(set)
     seen: set[tuple[str, str]] = set()  # 含 0 分的行，用來抓重複標註
     for no, fields in _rows(path, 4):
         qid, _, chunk_id, grade_text = fields
@@ -43,9 +47,22 @@ def load_qrels(path: str | Path) -> Qrels:
         if (qid, chunk_id) in seen:
             raise ValueError(f"{path}:{no} {qid} 重複標註 {chunk_id}")
         seen.add((qid, chunk_id))
+        judged[qid].add(chunk_id)
         if grade > 0:
             qrels[qid][chunk_id] = grade
-    return {qid: docs for qid, docs in qrels.items() if docs}
+    return {qid: docs for qid, docs in qrels.items() if docs}, dict(judged)
+
+
+def load_qrels(path: str | Path) -> Qrels:
+    """讀 TREC qrels：`qid 0 chunk_id 分數`（0～2）。分數 0 的行不算相關，直接略過。"""
+    qrels, _ = _read_qrels(path)
+    return qrels
+
+
+def load_judged(path: str | Path) -> Judged:
+    """讀 TREC qrels 內所有出現過的 chunk_id（含 0 分），供 judged@k 使用。"""
+    _, judged = _read_qrels(path)
+    return judged
 
 
 def load_run(path: str | Path) -> Run:
@@ -106,6 +123,23 @@ def recall_at_k(ranking: list[str], relevant: dict[str, int], k: int = 5) -> flo
     return found / len(relevant)
 
 
+def recall2_at_k(ranking: list[str], relevant: Mapping[str, int], k: int = 5) -> float | None:
+    """前 k 筆找回的 2 分條文數 ÷ 2 分條文總數；沒有 2 分條文時回傳 None。"""
+    grade2 = {c for c, g in relevant.items() if g == MAX_GRADE}
+    if not grade2:
+        return None
+    found = sum(1 for c in ranking[:k] if c in grade2)
+    return found / len(grade2)
+
+
+def judged_at_k(ranking: list[str], judged: Collection[str], k: int = 5) -> float:
+    """前 k 筆中在 qrels 出現過（含 0 分）的比例；run 為空時回傳 0.0。"""
+    top = ranking[:k]
+    if not top:
+        return 0.0
+    return sum(1 for c in top if c in judged) / len(top)
+
+
 def reciprocal_rank(ranking: list[str], relevant: dict[str, int], k: int | None = None) -> float:
     """第一筆相關條文名次的倒數；整份 run（或前 k 筆）都沒有就是 0。"""
     items = ranking if k is None else ranking[:k]
@@ -122,7 +156,12 @@ def ndcg_at_k(ranking: list[str], relevant: dict[str, int], k: int = 10) -> floa
     return _dcg(gains) / _dcg(ideal)
 
 
-def _score_metric(ranking: list[str], relevant: dict[str, int], metric: str) -> float:
+def _score_metric(
+    ranking: list[str],
+    relevant: dict[str, int],
+    metric: str,
+    judged: Collection[str] | None = None,
+) -> float | None:
     if metric == "mrr":
         return reciprocal_rank(ranking, relevant)
     if "@" in metric:
@@ -131,6 +170,12 @@ def _score_metric(ranking: list[str], relevant: dict[str, int], metric: str) -> 
             k = int(k_text)
             if kind == "recall":
                 return recall_at_k(ranking, relevant, k)
+            if kind == "recall2":
+                return recall2_at_k(ranking, relevant, k)
+            if kind == "judged":
+                if judged is None:
+                    raise ValueError("計算 judged@k 必須傳入 judged（請用 load_judged() 讀取）")
+                return judged_at_k(ranking, judged, k)
             if kind == "mrr":
                 return reciprocal_rank(ranking, relevant, k)
             if kind == "ndcg":
@@ -139,13 +184,26 @@ def _score_metric(ranking: list[str], relevant: dict[str, int], metric: str) -> 
 
 
 def evaluate(
-    run: Run, qrels: Qrels, *, metrics: Sequence[str] = METRICS
+    run: Run,
+    qrels: Qrels,
+    *,
+    metrics: Sequence[str] = METRICS,
+    judged: Mapping[str, Collection[str]] | None = None,
 ) -> dict[str, dict[str, float]]:
-    """回傳 qid → {指標: 值}，涵蓋 qrels 的每一題。"""
+    """回傳 qid → {指標: 值}，涵蓋 qrels 的每一題。
+
+    recall2@k 遇到沒有 2 分條文的題目時，該題不寫入該鍵（不計入平均）。
+    """
     scores: dict[str, dict[str, float]] = {}
     for qid, relevant in qrels.items():
         ranking = run.get(qid, [])
-        scores[qid] = {m: _score_metric(ranking, relevant, m) for m in metrics}
+        q_judged = None if judged is None else judged.get(qid, ())
+        row: dict[str, float] = {}
+        for m in metrics:
+            val = _score_metric(ranking, relevant, m, q_judged)
+            if val is not None:
+                row[m] = val
+        scores[qid] = row
     return scores
 
 
@@ -154,24 +212,37 @@ def mean_scores(
     *,
     metrics: Sequence[str] = METRICS,
 ) -> dict[str, float]:
-    """各指標對題目取平均。沒有題目時丟 ValueError，不回傳 0 以免誤導。"""
+    """各指標對有該指標的題目取平均。沒有題目時丟 ValueError，不回傳 0 以免誤導。"""
     if not per_query:
         raise ValueError("qrels 沒有任何可評估的題目")
-    n = len(per_query)
-    return {m: sum(s[m] for s in per_query.values()) / n for m in metrics}
+    means: dict[str, float] = {}
+    for m in metrics:
+        vals = [s[m] for s in per_query.values() if m in s]
+        if not vals:
+            raise ValueError(f"沒有任何題目包含指標 {m!r}")
+        means[m] = sum(vals) / len(vals)
+    return means
 
 
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(description="算 Recall@5、MRR、nDCG@10")
+    ap = argparse.ArgumentParser(
+        description="算 Recall@5、MRR、nDCG@10（可選 recall2@k、judged@k）"
+    )
     ap.add_argument("--run", required=True, help="TREC run 檔，例如 eval/runs/bm25.trec")
     ap.add_argument("--qrels", default="eval/dev.qrels")
     ap.add_argument("--queries", default="eval/dev.jsonl", help="檢查 qrels 的 qid 用")
     ap.add_argument("--chunks", default="data/chunks.jsonl", help="檢查 qrels 的 chunk_id 用")
+    ap.add_argument(
+        "--metrics",
+        default=",".join(METRICS),
+        help="逗號分隔指標，例如 recall@5,recall2@5,recall2@10,judged@5",
+    )
     ap.add_argument("--per-query", action="store_true", help="另外列出每題的分數")
     args = ap.parse_args(argv)
 
+    metrics = tuple(m.strip() for m in args.metrics.split(",") if m.strip())
     run = load_run(args.run)
-    qrels = load_qrels(args.qrels)
+    qrels, judged = _read_qrels(args.qrels)
     problems = check_inputs(
         qrels, _load_if_exists(args.queries, load_queries), _chunk_ids(args.chunks)
     )
@@ -180,7 +251,7 @@ def main(argv: list[str] | None = None) -> int:
         for p in problems:
             print(f"  {p}")
         return 1
-    per_query = evaluate(run, qrels)
+    per_query = evaluate(run, qrels, metrics=metrics, judged=judged)
     missing = sorted(set(qrels) - set(run))
 
     print(f"run: {args.run}")
@@ -189,8 +260,8 @@ def main(argv: list[str] | None = None) -> int:
         print(f"run 缺少 {len(missing)} 題，以 0 分計：{' '.join(missing)}")
     if args.per_query:
         for qid, s in sorted(per_query.items()):
-            print(qid, " ".join(f"{m}={s[m]:.4f}" for m in METRICS))
-    for metric, value in mean_scores(per_query).items():
+            print(qid, " ".join(f"{m}={s[m]:.4f}" for m in metrics if m in s))
+    for metric, value in mean_scores(per_query, metrics=metrics).items():
         print(f"{metric:<9} {value:.4f}")
     return 0
 

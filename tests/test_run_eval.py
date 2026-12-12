@@ -19,12 +19,15 @@ import pytest
 from regrag.evaluation.run_eval import (
     check_inputs,
     evaluate,
+    judged_at_k,
+    load_judged,
     load_qrels,
     load_queries,
     load_run,
     main,
     mean_scores,
     ndcg_at_k,
+    recall2_at_k,
     recall_at_k,
     reciprocal_rank,
 )
@@ -226,3 +229,48 @@ def test_evaluate_supports_arbitrary_ndcg_cutoff():
     assert s["ndcg@2"] == pytest.approx(0.630930, abs=1e-6)
     with pytest.raises(ValueError, match="不支援的指標"):
         evaluate({"fake-q1": ranking}, qrels, metrics=("ndcg@0",))
+
+
+def test_load_judged_keeps_zero_grade_entries():
+    judged = load_judged(QRELS)
+    assert judged["fake-q3"] == {"fake-c#art1", "fake-c#art2"}
+    assert judged["fake-q1"] == {"fake-a#art1", "fake-a#art2"}
+
+
+def test_recall2_skips_queries_without_grade_two():
+    assert recall2_at_k(["fake-a#art1"], {"fake-a#art1": 1}, 5) is None
+    assert (
+        recall2_at_k(["fake-a#art2", "fake-a#art1"], {"fake-a#art1": 2, "fake-a#art2": 1}, 1) == 0.0
+    )
+    assert (
+        recall2_at_k(["fake-a#art2", "fake-a#art1"], {"fake-a#art1": 2, "fake-a#art2": 1}, 2) == 1.0
+    )
+
+    # fixtures：fake-q1（1/1）、fake-q2（0/1）、fake-q3（無 2 分條文，不計入平均）
+    s = evaluate(load_run(RUN), load_qrels(QRELS), metrics=("recall2@5",))
+    assert s["fake-q1"] == {"recall2@5": 1.0}
+    assert s["fake-q2"] == {"recall2@5": 0.0}
+    assert s["fake-q3"] == {}
+    assert mean_scores(s, metrics=("recall2@5",)) == {"recall2@5": 0.5}
+
+
+def test_judged_at_k_counts_zero_grade_items():
+    assert judged_at_k([], {"fake-a#art1"}, 5) == 0.0
+    assert judged_at_k(["fake-c#art2", "fake-z#art9"], {"fake-c#art1", "fake-c#art2"}, 2) == 0.5
+
+    run = {"fake-q3": ["fake-c#art2", "fake-z#art9"]}
+    qrels = load_qrels(QRELS)
+    judged = load_judged(QRELS)
+    # 傳入 judged 時，0 分的 fake-c#art2 也算已標註
+    s = evaluate(run, {"fake-q3": qrels["fake-q3"]}, metrics=("judged@2",), judged=judged)
+    assert s["fake-q3"]["judged@2"] == 0.5
+    # 沒傳 judged 時直接報錯，避免默默退化成 Precision@k
+    with pytest.raises(ValueError, match="必須傳入 judged"):
+        evaluate(run, {"fake-q3": qrels["fake-q3"]}, metrics=("judged@2",))
+
+
+def test_cli_metrics_option_supports_recall2_and_judged(capsys):
+    assert main([*CLI_INPUTS, "--metrics", "recall2@5,judged@5"]) == 0
+    out = capsys.readouterr().out
+    assert "recall2@5 0.5000" in out
+    assert "judged@5" in out
