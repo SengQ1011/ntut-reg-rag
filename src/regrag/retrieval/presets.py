@@ -2,12 +2,14 @@
 
 設定（preset）：
 - bm25：正式版。bigram ＋ 校務詞庫 ＋ 口語查詢擴展 ＋ 查詢時拿掉問句用語，
-  索引含篇章名（chapter）。
+  索引含篇章名（chapter）與 ① 的 doc2query 問法（data/expansions.jsonl，見 ADR 0004）。
   search() 預設用這個。
+- bm25-noexp：bm25 不加問法，也就是 #29 的正式版。消融實驗的比較基準，各變體都以它為底。
 - baseline：kickoff 規定的對照組。漢字單字切分、不加詞庫、只索引條文內容。
-- bm25-exp、bm25-title、bm25-exp-title、bm25-maxp、bm25-rrf、bm25f、bm25f-exp、
-  bm25f-exp-rrf、bm25-prf、bm25-unigram、bm25-fold：消融實驗變體。列在 ABLATION_NAMES，
-  不在 PRESET_NAMES 裡，build_index.py 與 run_retrieval.py 的預設不受影響。
+- bm25-exp（問法都沒過期時等同 bm25；它不略過過期問法）、bm25-title、bm25-exp-title、
+  bm25-maxp、bm25-rrf、bm25f、bm25f-exp、bm25f-exp-rrf、bm25-prf、bm25-unigram、bm25-fold：
+  消融實驗變體。列在 ABLATION_NAMES，不在 PRESET_NAMES 裡，
+  build_index.py 與 run_retrieval.py 的預設不受影響。
 
 索引存成 JSON（index/{preset}.json），附「指紋」：索引用的文字（條文＋篇章名）、詞庫內容、
 斷詞設定與斷詞版本（bm25.TOKENIZER_VERSION）、k1、b
@@ -21,7 +23,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from regrag.ingest import load_expansions
+from regrag.ingest import load_expansions, load_query_lookup
 from regrag.retrieval import bm25 as _bm25
 from regrag.retrieval.bm25 import (
     K1,
@@ -75,7 +77,7 @@ EXPANSION_VARIANTS = frozenset({"bm25-exp", "bm25-exp-title", "bm25f-exp", "bm25
 _BM25F_VARIANTS = frozenset({"bm25f", "bm25f-exp", "bm25f-exp-rrf"})
 _NON_INDEXABLE = frozenset(_EXTRA_VARIANTS)
 # 消融實驗的設定；第一個是比較基準
-ABLATION_NAMES = ("bm25", *_VARIANTS, *_EXTRA_VARIANTS)
+ABLATION_NAMES = ("bm25-noexp", *_VARIANTS, *_EXTRA_VARIANTS)
 
 Retriever = (
     BM25Retriever
@@ -116,12 +118,13 @@ def make_preset(
     weights: Mapping[str, float] | None = None,
     b_map: Mapping[str, float] | None = None,
 ) -> Preset:
-    """expansions 只有含問法的變體會讀；檔案不存在時丟 FileNotFoundError。
+    """expansions 只有 bm25 與含問法的變體會讀；檔案不存在時丟 FileNotFoundError。
+    bm25 遇到 expansions 裡沒有、或條文修訂後 text_hash 對不上的條文，只索引篇章名＋條文。
     weights 與 b_map 僅 bm25f 系列變體使用；含未知欄位鍵名時丟 ValueError。
     """
     if name in _VARIANTS:
         title, use_expansions = _VARIANTS[name]
-        base = make_preset("bm25", userdict)
+        base = make_preset("bm25-noexp", userdict)
         queries = load_expansions(expansions) if use_expansions else None
         doc_text = make_doc_text(title=title, expansions=queries)
         sig = f"{base.signature}+{name}"
@@ -133,13 +136,13 @@ def make_preset(
         "bm25-unigram",
         "bm25-fold",
     ):
-        base = make_preset("bm25", userdict)
+        base = make_preset("bm25-noexp", userdict)
         return Preset(
             name, base.tokenizer, base.query_expander, base.doc_text, f"{base.signature}+{name}"
         )
     if name in _BM25F_VARIANTS:
         _validate_bm25f_fields(name, weights, b_map)
-        base = make_preset("bm25", userdict)
+        base = make_preset("bm25-noexp", userdict)
         queries = load_expansions(expansions) if name in EXPANSION_VARIANTS else None
         doc_text = make_doc_text(title=True, expansions=queries)
         w_sig = (
@@ -150,12 +153,18 @@ def make_preset(
         return Preset(name, base.tokenizer, base.query_expander, doc_text, sig)
     if name == "baseline":
         return Preset("baseline", char_tokenize, None, text_only, "char")
-    if name == "bm25":
+    if name in ("bm25", "bm25-noexp"):
         path = Path(userdict)
         lexicon = load_lexicon(path)
         sig = "bigram+userdict+chapter:" + hashlib.sha256(path.read_bytes()).hexdigest()
         tokenizer = make_tokenizer(lexicon, bigram_tokenize)
-        return Preset("bm25", tokenizer, make_query_rewriter(lexicon), chapter_and_text, sig)
+        rewriter = make_query_rewriter(lexicon)
+        if name == "bm25-noexp":
+            return Preset(name, tokenizer, rewriter, chapter_and_text, sig)
+        # 問法內容由指紋逐條雜湊 doc_text 涵蓋，signature 只標記有加問法
+        # 用 load_query_lookup：條文修訂後 text_hash 對不上的問法不加，退回篇章名＋條文
+        doc_text = make_doc_text(expansions=load_query_lookup(expansions))
+        return Preset(name, tokenizer, rewriter, doc_text, f"{sig}+exp")
     names = dict.fromkeys((*PRESET_NAMES, *ABLATION_NAMES))
     raise ValueError(f"未知的 preset：{name}（可用：{', '.join(names)}）")
 
@@ -182,7 +191,7 @@ def build(
 ) -> Retriever:
     if name in _BM25F_VARIANTS:
         _validate_bm25f_fields(name, weights, b_map)
-        base = make_preset("bm25")
+        base = make_preset("bm25-noexp")
         queries = load_expansions(expansions) if name in EXPANSION_VARIANTS else None
         bm25f = BM25FRetriever(
             chunks,
@@ -254,18 +263,24 @@ def _require_indexable(name: str) -> None:
 
 
 def save_index(
-    name: str, chunks: Sequence[Chunk], index_dir: str | Path, k1: float = K1, b: float = B
+    name: str,
+    chunks: Sequence[Chunk],
+    index_dir: str | Path,
+    k1: float = K1,
+    b: float = B,
+    *,
+    expansions: str | Path = DEFAULT_EXPANSIONS,
 ) -> Path:
     """依 preset 名稱自己建索引再存檔。不收外部傳入的檢索器，
     避免把 A 設定建的索引存成 B 設定的檔名（指紋只看名稱，對不出來）。
     """
     _require_indexable(name)
-    retriever = build(name, chunks, k1, b)
-    assert isinstance(retriever, BM25Retriever)
+    p = make_preset(name, expansions=expansions)  # 只建一次，問法檔只讀一次
+    retriever = _plain_retriever(p, chunks, k1, b)
     data = {
         "format": INDEX_FORMAT,
         "preset": name,
-        "fingerprint": fingerprint(make_preset(name), retriever.chunks, k1, b),
+        "fingerprint": fingerprint(p, retriever.chunks, k1, b),
         "chunk_ids": [c.chunk_id for c in retriever.chunks],
         "doc_lens": retriever.index.doc_lens,
         "postings": retriever.index.postings,
@@ -279,10 +294,22 @@ def save_index(
 
 
 def load_index(
-    name: str, chunks: Sequence[Chunk], index_dir: str | Path, k1: float = K1, b: float = B
+    name: str,
+    chunks: Sequence[Chunk],
+    index_dir: str | Path,
+    k1: float = K1,
+    b: float = B,
+    *,
+    expansions: str | Path = DEFAULT_EXPANSIONS,
 ) -> InvertedIndex | None:
     """指紋相符才回傳索引；檔案不存在、不是 JSON、欄位不對或過期都回傳 None（由呼叫端重建）。"""
-    path = index_path(index_dir, name)
+    return _load_index(make_preset(name, expansions=expansions), chunks, index_dir, k1, b)
+
+
+def _load_index(
+    p: Preset, chunks: Sequence[Chunk], index_dir: str | Path, k1: float, b: float
+) -> InvertedIndex | None:
+    path = index_path(index_dir, p.name)
     if not path.exists():
         return None
     try:
@@ -291,7 +318,7 @@ def load_index(
         return None
     if not isinstance(data, dict):
         return None
-    if data.get("fingerprint") != fingerprint(make_preset(name), chunks, k1, b):
+    if data.get("fingerprint") != fingerprint(p, chunks, k1, b):
         return None
     try:
         postings = {t: [(int(d), int(tf)) for d, tf in p] for t, p in data["postings"].items()}
@@ -309,10 +336,23 @@ def load_or_build(
     index_dir: str | Path | None = None,
     k1: float = K1,
     b: float = B,
+    *,
+    expansions: str | Path = DEFAULT_EXPANSIONS,
 ) -> BM25Retriever:
     _require_indexable(name)
-    p = make_preset(name)
-    index = load_index(name, chunks, index_dir, k1, b) if index_dir is not None else None
+    p = make_preset(name, expansions=expansions)  # 只建一次，問法檔只讀一次
+    index = _load_index(p, chunks, index_dir, k1, b) if index_dir is not None else None
+    return _plain_retriever(p, chunks, k1, b, index=index)
+
+
+def _plain_retriever(
+    p: Preset,
+    chunks: Sequence[Chunk],
+    k1: float,
+    b: float,
+    index: InvertedIndex | None = None,
+) -> BM25Retriever:
+    """可存索引的設定（bm25、bm25-noexp、baseline 與 _VARIANTS）都是單純的 BM25Retriever。"""
     return BM25Retriever(
         chunks,
         p.tokenizer,

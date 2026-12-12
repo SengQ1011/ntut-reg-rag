@@ -16,6 +16,7 @@ BM25FRetriever（各欄位分開正規化後合併計分）、PRFRetriever（偽
 FoldRetriever（同文降到尾端），以及查詢端 unigram_weight 降權。
 """
 
+import logging
 import math
 import os
 import re
@@ -26,8 +27,10 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Literal, Protocol
 
-from regrag.ingest import load_chunks
+from regrag.ingest import coverage_problems, load_chunks, load_expansion_records
 from regrag.schemas import Chunk, Hit, QueryTerm, RetrievalResult
+
+logger = logging.getLogger(__name__)
 
 K1 = 1.5
 # b：長度正規化強度（0 = 不管長度，1 = 完全依長度打折）。校規裡真正回答問題的條文通常比平均長，
@@ -38,6 +41,9 @@ B = 0.3
 CHUNKS_ENV = "REGRAG_CHUNKS"
 # 建好的索引放哪個資料夾（scripts/build_index.py 寫入；不進 repo）
 INDEX_ENV = "REGRAG_INDEX_DIR"
+# 指定 doc2query 問法檔的環境變數；沒設就用 presets.DEFAULT_EXPANSIONS（data/expansions.jsonl）。
+# 換一份 chunks 時要一起換，不然問法對不上（對不上的條文只索引篇章名＋條文）
+EXPANSIONS_ENV = "REGRAG_EXPANSIONS"
 DEFAULT_INDEX_DIR = "index"
 
 Tokenizer = Callable[[str], list[str]]
@@ -58,16 +64,21 @@ def chapter_and_text(chunk: Chunk) -> str:
 
 
 def make_doc_text(
-    *, title: bool = False, expansions: Mapping[str, Sequence[str]] | None = None
+    *,
+    title: bool = False,
+    expansions: Mapping[str, Sequence[str]] | Callable[[Chunk], Sequence[str]] | None = None,
 ) -> DocText:
-    """以 chapter_and_text 為底，選擇性加入法規名稱與 doc2query 問法（消融實驗用）。
+    """以 chapter_and_text 為底，選擇性加入法規名稱與 doc2query 問法。
     各部分用空白隔開，斷詞不會產生跨部分的兩字詞。expansions 沒有的條文不加問法。
+    expansions 可以是 {chunk_id: 問法} 或 ① 的 load_query_lookup 回傳的函式（會略過過期問法）。
     """
 
     def doc_text(chunk: Chunk) -> str:
         parts = [chunk.doc_title] if title else []
         parts.append(chapter_and_text(chunk))
-        if expansions is not None:
+        if callable(expansions):
+            parts.extend(expansions(chunk))
+        elif expansions is not None:
             parts.extend(expansions.get(chunk.chunk_id, ()))
         return " ".join(parts)
 
@@ -730,16 +741,22 @@ def set_retriever(retriever: BM25Retriever | None) -> None:
 
 
 def _get_retriever() -> BM25Retriever:
-    """預設檢索器：bigram ＋ 校務詞庫 ＋ 口語擴展（見 presets.py）。
-    index/ 下有建好且和目前 chunks、詞庫一致的索引就直接載入，否則現場建。
+    """預設檢索器：bigram ＋ 校務詞庫 ＋ 口語擴展 ＋ doc2query 問法（見 presets.py）。
+    index/ 下有建好且和目前 chunks、詞庫、問法一致的索引就直接載入，否則現場建。
+    問法檔和 chunks 對不上時記一筆 warning：缺少或過期問法的條文只索引篇章名＋條文，分數會悄悄變差。
     """
     global _default
     if _default is None:
-        from regrag.retrieval.presets import load_or_build  # 避免循環 import
+        from regrag.retrieval.presets import DEFAULT_EXPANSIONS, load_or_build  # 避免循環 import
 
         path = os.environ.get(CHUNKS_ENV)
         chunks = load_chunks(path) if path else load_chunks()
-        _default = load_or_build("bm25", chunks, os.environ.get(INDEX_ENV, DEFAULT_INDEX_DIR))
+        expansions = os.environ.get(EXPANSIONS_ENV, DEFAULT_EXPANSIONS)
+        _default = load_or_build(
+            "bm25", chunks, os.environ.get(INDEX_ENV, DEFAULT_INDEX_DIR), expansions=expansions
+        )
+        for problem in coverage_problems(chunks, load_expansion_records(expansions)):
+            logger.warning("doc2query 問法和 chunks 對不上：%s（請重跑 doc2query 問法）", problem)
     return _default
 
 
