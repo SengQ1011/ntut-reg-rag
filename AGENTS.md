@@ -55,7 +55,7 @@
 - 重新產生 API 型別：cd web && npm run gen:api
 - 重新產生收錄的法規清單（data/chunks.jsonl 或 data/manifest.csv 改了要跑，CI 會檢查）：cd web && npm run gen:regulations
 - 開網頁給人看：照 README「開網頁」
-- 檢查手寫清單是否要重新確認（data/chunks.jsonl 改了要跑，CI 會檢查）：uv run python scripts/check_lists.py；看過清單後加 --update，scripts/reviewed_lists.json 一起 commit
+- 檢查手寫清單是否要重新確認（data/chunks.jsonl，或 programs.py、special_cases.py 的清單改了要跑，CI 會檢查）：uv run python scripts/check_lists.py；看過清單後加 --update，scripts/reviewed_lists.json 一起 commit
 - 雙人標註一致性：uv run python -m regrag.evaluation.agreement A.qrels B.qrels [--pool 候選清單.txt]
 
 ## 程式風格
