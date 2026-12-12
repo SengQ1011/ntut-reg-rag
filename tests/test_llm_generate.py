@@ -161,6 +161,8 @@ def test_mixed_marker_keeps_only_valid(retrieval: RetrievalResult):
             "見[1] （測試）學則 第1條及[2] （測試）選課辦法 第3條。",
             "見（測試）學則第1條及（測試）選課辦法第3條。",
         ),
+        # 「之」後面不是數字，仍是同一條
+        ("依[1] （測試）學則 第1條之規定。", "依（測試）學則第1條之規定。"),
     ],
 )
 def test_marker_followed_by_copied_header_is_not_duplicated(
