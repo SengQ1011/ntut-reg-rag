@@ -17,6 +17,9 @@ REFUSAL_MESSAGE = "目前收錄的校規中查無相關規定，建議直接洽�
 # 回答內殘留的 prompt 編號：[3]、[1, 3]、[1，3]、[1、3]
 _MARKER = re.compile(r"\[\s*\d+(?:\s*[,，、]\s*\d+)*\s*\]")
 
+# 「之」後面接數字是另一條：「第十九條之一」不是「第十九條」
+_NOT_SUB_ARTICLE = r"(?!之[一二三四五六七八九十\d])"
+
 
 def generate(
     retrieval: RetrievalResult,
@@ -102,7 +105,16 @@ def _replace_markers(text: str, hits: list[Hit]) -> str:
         chunks = [hits[n - 1].chunk for n in numbers if 1 <= n <= len(hits)]
         return "、".join(f"{c.doc_title}{c.article_no}" for c in chunks)
 
-    return _MARKER.sub(label, text)
+    return _MARKER.sub(label, _merge_copied_headers(text, hits))
+
+
+def _merge_copied_headers(text: str, hits: list[Hit]) -> str:
+    """模型常把 prompt 的條文標題抄成「[n] 法規名稱 條號」，併成一份，免得換掉編號後重複。"""
+    for number, hit in enumerate(hits, start=1):
+        title, article = hit.chunk.doc_title, hit.chunk.article_no
+        header = rf"{re.escape(title)}\s*{re.escape(article)}{_NOT_SUB_ARTICLE}"
+        text = re.sub(rf"\[\s*{number}\s*\]\s*{header}", f"{title}{article}", text)
+    return text
 
 
 def _to_citation(chunk: Chunk) -> Citation:
