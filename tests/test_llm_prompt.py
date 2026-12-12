@@ -1,4 +1,4 @@
-"""build_prompt：條文依 rank 編號放進 prompt，原文一字不改。"""
+"""build_prompt：條文依傳入順序編號放進 prompt，原文一字不改。"""
 
 from collections.abc import Callable
 
