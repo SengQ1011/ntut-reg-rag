@@ -1,7 +1,6 @@
 """① 收錄的法規名稱：chunks 的篇名加上 inventory.csv 的別名（分號分隔）。"""
 
 import csv
-import json
 import re
 from pathlib import Path
 
@@ -18,9 +17,9 @@ def load_collected_names(
     inventory_path: str | Path = "data/inventory.csv",
 ) -> frozenset[str]:
     """回傳有收錄的法規名稱（已 normalize_name）。只列在 inventory、沒進 chunks 的不算。"""
-    with open(chunks_path, encoding="utf-8") as f:
-        rows = [json.loads(line) for line in f if line.strip()]
-    titles = {row["doc_id"]: row["doc_title"] for row in rows}
+    from regrag.ingest import load_chunks
+
+    titles = {chunk.doc_id: chunk.doc_title for chunk in load_chunks(chunks_path)}
     with open(inventory_path, encoding="utf-8-sig", newline="") as f:
         aliases = [
             alias

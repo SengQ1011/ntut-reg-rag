@@ -1,8 +1,8 @@
 """① 資料建置。
 
 對外提供 load_chunks、load_latest_main_snapshots、load_collected_names、normalize_name，
-以及 doc2query 問法的
-load_expansions、load_query_lookup、load_expansion_records、coverage_problems。
+以及 doc2query 問法的 load_expansions、load_query_lookup、load_expansion_records、
+coverage_problems。
 """
 
 import json
