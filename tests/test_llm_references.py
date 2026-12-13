@@ -2,6 +2,9 @@
 
 import time
 
+import pytest
+
+from regrag import ingest, llm
 from regrag.llm.generate import generate
 from regrag.llm.references import uncollected_references, with_uncollected_notice
 from regrag.schemas import RetrievalResult
@@ -83,3 +86,74 @@ def test_matches_when_answer_drops_the_type_suffix():
 
 def test_short_stem_still_needs_the_full_name():
     assert uncollected_references("大學部學生適用。", ["依「大學法」辦理。"], COLLECTED) == []
+
+
+def test_general_phrase_matching_stem_does_not_trigger_notice():
+    assert (
+        uncollected_references(
+            "碩士學位授予之名稱依各系所訂定。", ["依「學位授予法」辦理。"], COLLECTED
+        )
+        == []
+    )
+    assert (
+        uncollected_references(
+            "學位授予之標準由各系所訂定。", ["依「學位授予法」辦理。"], COLLECTED
+        )
+        == []
+    )
+    assert (
+        uncollected_references(
+            "外國學生入學後應依規定選課。", ["依「外國學生入學辦法」辦理。"], COLLECTED
+        )
+        == []
+    )
+    assert (
+        uncollected_references(
+            "外國學生入學原則上依本校規定選課。", ["依「外國學生入學辦法」辦理。"], COLLECTED
+        )
+        == []
+    )
+
+
+def test_matches_stem_followed_by_regulation_wording():
+    cited = ["依「學生假獎懲辦法」辦理。"]
+    assert uncollected_references("依學生假獎懲之相關規定。", cited, COLLECTED) == [
+        "學生假獎懲辦法"
+    ]
+    assert uncollected_references("依學生假獎懲的相關規定處理。", cited, COLLECTED) == [
+        "學生假獎懲辦法"
+    ]
+    assert uncollected_references("依學生假獎懲有關規定處理。", cited, COLLECTED) == [
+        "學生假獎懲辦法"
+    ]
+    assert uncollected_references("依「學生假獎懲」規定。", cited, COLLECTED) == ["學生假獎懲辦法"]
+
+
+def test_recognizes_notes_and_guidelines_suffixes():
+    cited = ["依「假緩徵應注意事項」及「假彈性修業實施指引」辦理。"]
+    answer = "應依假緩徵應注意事項及假彈性修業實施指引處理。"
+    assert uncollected_references(answer, cited, COLLECTED) == [
+        "假緩徵應注意事項",
+        "假彈性修業實施指引",
+    ]
+
+
+def test_collected_names_reads_env_and_treats_empty_as_default(monkeypatch: pytest.MonkeyPatch):
+    seen: list[str] = []
+
+    def fake_load(chunks_path: str = "data/chunks.jsonl") -> frozenset[str]:
+        seen.append(str(chunks_path))
+        return frozenset({f"loaded:{chunks_path}"})
+
+    monkeypatch.setattr(ingest, "load_collected_names", fake_load)
+    llm._load_collected_names.cache_clear()
+    try:
+        monkeypatch.setenv("REGRAG_CHUNKS", "fake/custom.jsonl")
+        assert llm._collected_names() == frozenset({"loaded:fake/custom.jsonl"})
+
+        monkeypatch.setenv("REGRAG_CHUNKS", "")
+        assert llm._collected_names() == frozenset({"loaded:data/chunks.jsonl"})
+    finally:
+        llm._load_collected_names.cache_clear()
+
+    assert seen == ["fake/custom.jsonl", "data/chunks.jsonl"]

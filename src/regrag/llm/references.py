@@ -5,18 +5,24 @@ from collections.abc import Collection, Sequence
 
 from regrag.ingest import normalize_name
 
-_QUOTED_REGULATION = re.compile(
-    r"「([^「」]{2,60}?(?:辦法|要點|規定|學則|細則|準則|原則|須知|法|條例|規則|標準|作業程序))」"
-)
+_SUFFIX = r"辦法|要點|規定|細則|準則|原則|須知|法|條例|規則|標準|作業程序|注意事項|指引"
 
-_TYPE_SUFFIX = re.compile(r"(辦法|要點|規定|細則|準則|原則|須知|法|條例|規則|標準|作業程序)$")
+_QUOTED_REGULATION = re.compile(rf"「([^「」]{{2,60}}?(?:學則|{_SUFFIX}))」")
+
+_TYPE_SUFFIX = re.compile(rf"({_SUFFIX})$")
 # 去掉字尾後太短就太籠統（例如「大學法」→「大學」），改比全名
 _MIN_STEM = 4
+# 詞幹後面接法規字樣才算提到，避免「學位授予之標準」「外國學生入學原則上」等一般詞彙誤報
+_STEM_FOLLOW = r"[」』]?(?:之|的)?(?:相關|有關)?(?:辦法|要點|規定)"
 
 
 def _is_mentioned(name: str, answer: str) -> bool:
+    if name in answer:
+        return True
     stem = _TYPE_SUFFIX.sub("", name)
-    return (stem if len(stem) >= _MIN_STEM else name) in answer
+    if len(stem) < _MIN_STEM:
+        return False
+    return re.search(rf"{re.escape(stem)}{_STEM_FOLLOW}", answer) is not None
 
 
 def uncollected_references(
@@ -24,7 +30,7 @@ def uncollected_references(
 ) -> list[str]:
     """引用條文用「」提到、回答也提到、但沒收錄的法規名稱，依出現順序、不重複。
 
-    回答提到時可以省略「辦法」等字尾。
+    回答提到時可以用「相關規定」「辦法」等字樣替代原字尾。
     """
     mentioned = "".join(answer.split())
     names = (
@@ -39,6 +45,7 @@ def uncollected_references(
 
 
 def with_uncollected_notice(answer: str, names: Sequence[str]) -> str:
+    """若有沒收錄的法規名稱，在回答結尾加上提醒。"""
     if not names:
         return answer
     quoted = "、".join(f"「{n}」" for n in names)

@@ -1,5 +1,6 @@
 """③ 生成。對外提供 answer；網頁要分段顯示時用 answer_steps。"""
 
+import os
 import time
 from collections.abc import Iterator
 from functools import lru_cache
@@ -25,9 +26,13 @@ Step = RetrievalResult | Answer | Clarification
 PROGRAM_POOL_K = 50
 
 
-@lru_cache(maxsize=1)
+@lru_cache(maxsize=4)
+def _load_collected_names(chunks_path: str) -> frozenset[str]:
+    return ingest.load_collected_names(chunks_path)
+
+
 def _collected_names() -> frozenset[str]:
-    return ingest.load_collected_names()
+    return _load_collected_names(os.environ.get("REGRAG_CHUNKS") or "data/chunks.jsonl")
 
 
 def answer_steps(
