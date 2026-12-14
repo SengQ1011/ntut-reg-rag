@@ -1,13 +1,30 @@
-"""① 資料建置。對外提供 load_chunks、load_expansions 與 load_latest_main_snapshots。"""
+"""① 資料建置。
+
+對外提供 load_chunks、load_latest_main_snapshots，以及 doc2query 問法的
+load_expansions、load_query_lookup、load_expansion_records、coverage_problems。
+"""
 
 import json
 from pathlib import Path
 
-from regrag.ingest.expand import load_expansions
+from regrag.ingest.expand import (
+    coverage_problems,
+    load_expansion_records,
+    load_expansions,
+    load_query_lookup,
+)
 from regrag.ingest.manifest import SnapshotRecord, load_latest_main_snapshots
 from regrag.schemas import Chunk
 
-__all__ = ["SnapshotRecord", "load_chunks", "load_expansions", "load_latest_main_snapshots"]
+__all__ = [
+    "SnapshotRecord",
+    "coverage_problems",
+    "load_chunks",
+    "load_expansion_records",
+    "load_expansions",
+    "load_latest_main_snapshots",
+    "load_query_lookup",
+]
 
 
 def load_chunks(path: str | Path = "data/chunks.jsonl") -> list[Chunk]:

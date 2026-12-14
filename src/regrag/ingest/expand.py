@@ -165,6 +165,61 @@ def load_expansions(path: str | Path) -> dict[str, list[str]]:
     return {cid: rec.queries for cid, rec in load_expansion_records(path).items()}
 
 
+def load_query_lookup(path: str | Path) -> Callable[[Chunk], list[str]]:
+    """讀 expansions.jsonl，回傳「條文 → 問法」的查詢函式，給檢索建索引用。
+
+    條文修訂後（text_hash 和現在的條文不符）回傳空串列，不用舊條文的問法；
+    沒有紀錄的條文也回傳空串列。沒記 text_hash 的舊紀錄照用。
+    檔案不存在時丟 FileNotFoundError。
+    """
+    records = load_expansion_records(path)
+
+    def lookup(chunk: Chunk) -> list[str]:
+        rec = records.get(chunk.chunk_id)
+        if rec is None or (rec.text_hash is not None and rec.text_hash != chunk_text_hash(chunk)):
+            return []
+        return list(rec.queries)
+
+    return lookup
+
+
+def coverage_problems(
+    chunks: Sequence[Chunk],
+    expansions: Mapping[str, list[str] | ExpansionRecord],
+    *,
+    prompt_version: str = PROMPT_VERSION,
+) -> list[str]:
+    """問法檔和 chunks 對不上的地方，一類一句；空串列代表一一對應且都沒過期。
+
+    缺問法或條文已變更的條文，正式版 bm25 只索引篇章名＋條文；prompt 版本不符只代表可以重產。
+    """
+    ids = {c.chunk_id for c in chunks}
+    problems: list[str] = []
+    if missing := sorted(ids - expansions.keys()):
+        problems.append(f"缺少問法 {len(missing)} 條（例如 {missing[0]}）")
+    if unknown := sorted(expansions.keys() - ids):
+        problems.append(f"不在 chunks 的問法 {len(unknown)} 條（例如 {unknown[0]}）")
+    stale_text = [
+        c.chunk_id
+        for c in chunks
+        if isinstance(rec := expansions.get(c.chunk_id), ExpansionRecord)
+        and rec.text_hash is not None
+        and rec.text_hash != chunk_text_hash(c)
+    ]
+    if stale_text:
+        problems.append(f"條文內容已變更 {len(stale_text)} 條（例如 {stale_text[0]}）")
+    stale_prompt = [
+        c.chunk_id
+        for c in chunks
+        if isinstance(rec := expansions.get(c.chunk_id), ExpansionRecord)
+        and rec.prompt_version is not None
+        and rec.prompt_version != prompt_version
+    ]
+    if stale_prompt:
+        problems.append(f"prompt 版本不符 {len(stale_prompt)} 條（例如 {stale_prompt[0]}）")
+    return problems
+
+
 def _is_fresh(chunk: Chunk, entry: list[str] | ExpansionRecord, prompt_version: str) -> bool:
     """沒記錄的欄位（舊檔）視為相符，與 check_coverage 的判斷一致；有記錄才比對。"""
     if not isinstance(entry, ExpansionRecord):
