@@ -37,7 +37,7 @@ def test_bm25_preset_uses_userdict(chunks):
 
 def test_unknown_preset_rejected(chunks):
     with pytest.raises(ValueError):
-        presets.build("dense", chunks)
+        presets.build("no-such-preset", chunks)
 
 
 @pytest.mark.parametrize("name", presets.PRESET_NAMES)
