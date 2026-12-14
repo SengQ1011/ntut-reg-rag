@@ -16,12 +16,12 @@ import argparse
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
+from regrag.evaluation import load_queries
 from regrag.evaluation.run_eval import (
     Qrels,
     check_inputs,
     evaluate,
     load_qrels,
-    load_queries,
     load_run,
     mean_scores,
 )

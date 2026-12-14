@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 
+from regrag.evaluation import load_queries
 from regrag.ingest import load_chunks
 from regrag.retrieval import presets, runfile
 
@@ -27,7 +28,7 @@ def retriever():
 
 @pytest.fixture
 def queries():
-    return runfile.load_queries(FIX / "dev.jsonl")
+    return load_queries(FIX / "dev.jsonl")
 
 
 def test_trec_line_format(retriever):
