@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 
 import { ApiError } from '@/api/client'
-import { fakeAnswer } from '@/api/fixtures'
+import { fakeAnswer, fakeOldRefusal } from '@/api/fixtures'
 
 import type { Turn, TurnState } from './historyState'
 import { HISTORY_KEY, MAX_SAVED_TURNS, loadHistory, saveHistory } from './storage'
@@ -58,13 +58,9 @@ describe('saveHistory / loadHistory', () => {
 
   it('restores a refusal saved before refusal_reason existed (#35)', () => {
     // #31 之前存的拒答沒有 refusal_reason；畫面只看 refused，讀回來不能被當成壞資料丟掉
-    const oldRefusal = {
-      ...fakeAnswer,
-      answer: '查無相關規定。',
-      citations: [],
-      refused: true,
-    }
-    const saved = [{ id: 'a', query: '問題a', k: 5, requestId: 'rid-a', answer: oldRefusal }]
+    const saved = [
+      { id: 'fake-a', query: '問題a', k: 5, requestId: 'fake-rid-a', answer: fakeOldRefusal },
+    ]
     window.localStorage.setItem(HISTORY_KEY, JSON.stringify(saved))
     const [restored] = loadHistory()
     expect(restored?.state).toMatchObject({ phase: 'done', answer: { refused: true } })

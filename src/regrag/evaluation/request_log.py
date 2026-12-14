@@ -31,16 +31,27 @@ class LoggedAnswer:
 
 
 def infer_refusal_reason(data: Mapping[str, Any]) -> RefusalReason:
-    """依 #31 之前 generate() 的規則，從檢索結果推回拒答原因。"""
-    hits = data.get("retrieval", {}).get("hits", [])
+    """依 #31 之前 generate() 的規則，從檢索結果推回拒答原因。
+
+    retrieval 或 hits 的型別不對時丟 ValueError（呼叫端會補上檔名與行號）。
+    """
+    retrieval = data.get("retrieval")
+    if not isinstance(retrieval, Mapping):
+        raise ValueError("answer.retrieval 不是物件")
+    hits = retrieval.get("hits", [])
+    if not isinstance(hits, list):
+        raise ValueError("answer.retrieval.hits 不是陣列")
     return "llm_refused" if hits else "no_hits"
 
 
 def parse_answer(data: Mapping[str, Any]) -> tuple[Answer, bool]:
     """把 log 裡的 answer 物件轉成 Answer；舊的拒答缺 refusal_reason 時補上。
 
-    回傳 (Answer, 是否補了 refusal_reason)。其他欄位不對照樣丟 ValidationError。
+    回傳 (Answer, 是否補了 refusal_reason)。其他欄位不對照樣丟 ValidationError；
+    data 不是物件時丟 ValueError。
     """
+    if not isinstance(data, Mapping):
+        raise ValueError(f"answer 不是物件：{type(data).__name__}")
     if data.get("refused") is True and "refusal_reason" not in data:
         fixed = {**data, "refusal_reason": infer_refusal_reason(data)}
         return Answer.model_validate(fixed), True

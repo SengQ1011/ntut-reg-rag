@@ -100,3 +100,20 @@ def test_invalid_answer_reports_file_and_line(tmp_path: Path):
     path.write_text(json.dumps(record, ensure_ascii=False) + "\n", encoding="utf-8")
     with pytest.raises(ValueError, match=r"requests-invalid\.jsonl:1 的 answer 不合合約"):
         load_logged_answers([path])
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        None,
+        "not an object",
+        {"refused": True, "retrieval": None},
+        {"refused": True, "retrieval": {"hits": None}},
+    ],
+)
+def test_odd_answer_shape_reports_file_and_line(tmp_path: Path, answer):
+    record = {"type": "ask", "request_id": "fake-req-x", "answer": answer}
+    path = tmp_path / "requests-odd.jsonl"
+    path.write_text(json.dumps(record) + "\n", encoding="utf-8")
+    with pytest.raises(ValueError, match=r"requests-odd\.jsonl:1 的 answer 不合合約"):
+        load_logged_answers([path])

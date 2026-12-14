@@ -294,3 +294,104 @@ def test_topk_baseline_and_refusal_rate_count_all_refusals(queries, chunks, make
     assert s.citation_precision == 1.0
     assert s.wrong_refusal_rate == 0.5
     assert s.outcomes[ce.RETRIEVAL_MISS] == 1
+
+
+# ---------- 審查後補的測試 ----------
+
+
+def test_same_text_groups_keep_regulations_apart(chunks):
+    """不同法規（doc_id 不同）的相同條文不算同一條。"""
+    xueze = chunks["fake-xueze#art1"]
+    other_reg = xueze.model_copy(update={"chunk_id": "fake-xuanke#art99", "doc_id": "fake-xuanke"})
+    groups = ce.same_text_groups([*chunks.values(), other_reg])
+    assert groups["fake-xueze#art1"] == {"fake-xueze#art1", "fake-xueze#art9"}
+    assert groups["fake-xuanke#art99"] == {"fake-xuanke#art99"}
+
+
+def test_report_note_stays_in_one_cell(queries):
+    q = queries["dev-001"]
+    check = ce.error_check(q, "ValidationError: 2 errors\nanswer | 欄位錯誤\n" + "長" * 500)
+    report = ce.render_report([check], [check], title="t", meta={})
+    [row] = [line for line in report.splitlines() if line.startswith("| dev-001 ")]
+    assert "ValidationError: 2 errors answer \\| 欄位錯誤" in row
+    assert row.endswith("… |")
+    assert len(row) < 300
+
+
+def test_cell_escapes_and_truncates():
+    assert ce._cell("a\r\nb | c") == "a b \\| c"
+    assert ce._cell("") == ""
+    long = ce._cell("x" * 500)
+    assert len(long) == ce._NOTE_MAX and long.endswith("…")
+
+
+def test_free_stem_skips_existing(tmp_path):
+    assert ce.free_stem(tmp_path, "s", [".a", ".b"]) == "s"
+    (tmp_path / "s.b").write_text("", encoding="utf-8")
+    (tmp_path / "s-2.a").write_text("", encoding="utf-8")
+    assert ce.free_stem(tmp_path, "s", [".a", ".b"]) == "s-3"
+
+
+def test_cli_second_run_does_not_overwrite(tmp_path, monkeypatch, fake_chunks, make_retrieval):
+    """同一天重跑：中斷留下的 .partial 和跑完的回答檔都不會被覆蓋。"""
+    import regrag.llm
+
+    interrupt = True
+
+    def fake_answer(query: str, k: int = 5, backend: str = "ollama") -> Answer:
+        if interrupt and "養貓" in query:
+            raise KeyboardInterrupt
+        return _answer(make_retrieval(query, fake_chunks), fake_chunks[:1], model="fake:1b")
+
+    monkeypatch.setattr(regrag.llm, "answer", fake_answer)
+    with pytest.raises(KeyboardInterrupt):
+        ce.main([*CLI, "--out-dir", str(tmp_path)])
+    [partial] = tmp_path.glob("*.partial.jsonl")
+    saved = partial.read_text(encoding="utf-8")
+
+    interrupt = False
+    assert ce.main([*CLI, "--out-dir", str(tmp_path)]) == 0
+    assert ce.main([*CLI, "--out-dir", str(tmp_path)]) == 0
+    assert partial.read_text(encoding="utf-8") == saved
+    answers = {p.name.split("-fake-1b")[1] for p in tmp_path.glob("*.answers.jsonl")}
+    assert answers == {".answers.jsonl", "-2.answers.jsonl"}
+
+
+def test_load_answers_bad_line_reports_file_and_line(tmp_path, queries):
+    path = tmp_path / "cut.partial.jsonl"
+    path.write_text('{"qid": "dev-001", "error": "x"}\n{"qid": "dev-00', encoding="utf-8")
+    with pytest.raises(ValueError, match=r"cut\.partial\.jsonl:2 不是合法的 JSON"):
+        ce.load_answers(path, list(queries.values()))
+
+
+def test_load_answers_invalid_answer_reports_file_and_line(tmp_path, queries):
+    path = tmp_path / "bad.answers.jsonl"
+    path.write_text('{"qid": "dev-001", "answer": {"refused": false}}\n', encoding="utf-8")
+    with pytest.raises(ValueError, match=r"bad\.answers\.jsonl:1 的 answer 不合合約"):
+        ce.load_answers(path, list(queries.values()))
+
+
+def test_load_answers_rejects_duplicate_qid(tmp_path, queries):
+    path = tmp_path / "dup.answers.jsonl"
+    line = '{"qid": "dev-001", "error": "x"}\n'
+    path.write_text(line + line, encoding="utf-8")
+    with pytest.raises(ValueError, match=r"dup\.answers\.jsonl:2 的 dev-001 重複"):
+        ce.load_answers(path, list(queries.values()))
+
+
+def test_cli_refuses_holdout_answers_and_renamed_copy(tmp_path):
+    with pytest.raises(SystemExit):
+        ce.main([*CLI, "--answers", "eval/runs/holdout.answers.jsonl", "--out-dir", str(tmp_path)])
+    # 改了檔名的 holdout 副本：看題號擋
+    lines = (FIX / "dev.jsonl").read_text(encoding="utf-8").splitlines()
+    renamed = tmp_path / "q.jsonl"
+    renamed.write_text(
+        "\n".join(line.replace('"dev-', '"holdout-') for line in lines) + "\n", encoding="utf-8"
+    )
+    with pytest.raises(SystemExit):
+        ce.main([*CLI, "--queries", str(renamed), "--out-dir", str(tmp_path)])
+
+
+def test_holdout_problem_ok_for_dev(queries):
+    paths = ["eval/dev.jsonl", "eval/dev.qrels", None]
+    assert ce.holdout_problem(paths, list(queries.values())) is None

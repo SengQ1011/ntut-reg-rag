@@ -14,6 +14,7 @@
   （跑的過程中逐題寫進 citation-{日期}-{backend}.partial.jsonl，跑完才改名；
   中途中斷時可以用 --answers 讀 .partial 檔，算已跑完的題目）
 - citation-{日期}-{模型}.md：總表與逐題表
+- 同名檔已存在時檔名加 -2、-3…，不覆蓋之前的回答
 
 指標（只看前 k 條檢索結果與 LLM 的引用）：
 - 引用精確率：可答題被引用的條文中，qrels 分數 >= 1 的比例（所有引用合併計算）
@@ -24,8 +25,9 @@
 - 拒答：無解題被拒答的比例；可答題被拒答的比例（不分原因）
 - LLM 逾時、輸出解析失敗等例外記成「錯誤」，不算拒答，也不計入上面的分母
 
-嚴格與寬鬆兩種算法：嚴格只認 qrels 裡的 chunk_id；寬鬆把內文一字不差（去掉空白後相同）
-的條文視為同一條，取組內最高分。
+嚴格與寬鬆兩種算法：嚴格只認 qrels 裡的 chunk_id；寬鬆把同一部法規（同 doc_id）裡
+內文一字不差（去掉空白後相同）的條文視為同一條，取組內最高分。不同法規的相同條文
+（例如「本要點經教務會議通過後實施」）不算同一條，引到別部法規就是引錯。
 """
 
 import argparse
@@ -48,6 +50,8 @@ Grades = dict[str, int]  # chunk_id → qrels 分數（1 或 2）
 AnswerFn = Callable[[str], Answer]
 
 _SPACE_RE = re.compile(r"\s+")
+_NOTE_MAX = 120  # 逐題表備註欄最多幾個字
+HOLDOUT_QID_PREFIX = "holdout-"
 
 # 每題歸類
 KEY_CITED = "引到關鍵條文"
@@ -63,10 +67,13 @@ ERROR = "錯誤"
 
 
 def same_text_groups(chunks: Iterable[Chunk]) -> dict[str, frozenset[str]]:
-    """chunk_id → 內文一字不差（去掉所有空白後相同）的所有 chunk_id，含自己。"""
-    by_text: dict[str, set[str]] = defaultdict(set)
+    """chunk_id → 同一部法規（同 doc_id）裡內文一字不差的 chunk_id，含自己。
+
+    「一字不差」指去掉所有空白後相同。
+    """
+    by_text: dict[tuple[str, str], set[str]] = defaultdict(set)
     for c in chunks:
-        by_text[_SPACE_RE.sub("", c.text)].add(c.chunk_id)
+        by_text[(c.doc_id, _SPACE_RE.sub("", c.text))].add(c.chunk_id)
     return {cid: frozenset(ids) for ids in by_text.values() for cid in ids}
 
 
@@ -265,19 +272,36 @@ def load_answers(path: Path, queries: Sequence[DevQuery]) -> list[Collected]:
     """讀 dump_answers 存的檔；舊檔的拒答缺 refusal_reason 時照 #35 的規則補。"""
     by_qid = {q.qid: q for q in queries}
     out: list[Collected] = []
-    for line in path.read_text(encoding="utf-8-sig").splitlines():
+    seen: set[str] = set()
+    for no, line in enumerate(path.read_text(encoding="utf-8-sig").splitlines(), start=1):
         if not line.strip():
             continue
-        row = json.loads(line)
-        q = by_qid.get(row["qid"])
-        if q is None:
-            raise ValueError(f"{path} 的 {row['qid']} 不在題目檔裡")
-        if "answer" in row:
-            answer, _ = parse_answer(row["answer"])
-            out.append(Collected(q, answer))
-        else:
-            out.append(Collected(q, None, row.get("error") or "沒有回答"))
+        item = _answer_item(line, by_qid, f"{path}:{no}")
+        if item.query.qid in seen:
+            raise ValueError(f"{path}:{no} 的 {item.query.qid} 重複出現")
+        seen.add(item.query.qid)
+        out.append(item)
     return out
+
+
+def _answer_item(line: str, by_qid: Mapping[str, DevQuery], where: str) -> Collected:
+    """回答檔的一行轉成 Collected；任何格式問題都丟帶檔名與行號（where）的 ValueError。"""
+    try:
+        row = json.loads(line)
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"{where} 不是合法的 JSON：{exc}") from exc
+    if not isinstance(row, dict) or not isinstance(row.get("qid"), str):
+        raise ValueError(f"{where} 缺少 qid")
+    q = by_qid.get(row["qid"])
+    if q is None:
+        raise ValueError(f"{where} 的 {row['qid']} 不在題目檔裡")
+    if "answer" not in row:
+        return Collected(q, None, row.get("error") or "沒有回答")
+    try:
+        answer, _ = parse_answer(row["answer"])
+    except ValueError as exc:  # pydantic.ValidationError 是 ValueError 的子類別
+        raise ValueError(f"{where} 的 answer 不合合約：{exc}") from exc
+    return Collected(q, answer)
 
 
 # ---------- 報告 ----------
@@ -285,6 +309,14 @@ def load_answers(path: Path, queries: Sequence[DevQuery]) -> list[Collected]:
 
 def _pct(value: float | None) -> str:
     return "—" if value is None else f"{value:.1%}"
+
+
+def _cell(text: str) -> str:
+    """放進 markdown 表格的一格：換行改空白、| 跳脫，太長截斷。"""
+    flat = " ".join(text.split())
+    if len(flat) > _NOTE_MAX:
+        flat = flat[: _NOTE_MAX - 1] + "…"
+    return flat.replace("|", "\\|")
 
 
 def render_report(
@@ -332,7 +364,7 @@ def render_report(
         "|---|---|---|---|---:|---|---|",
     ]
     for a, b in zip(strict, lenient, strict=True):
-        note = a.error or a.refusal_reason or ""
+        note = _cell(a.error or a.refusal_reason or "")
         lines.append(
             f"| {a.qid} | {a.qtype} | {a.outcome} | {b.outcome} | {len(a.cited)} "
             f"| {a.cited_relevant}／{b.cited_relevant} | {note} |"
@@ -353,6 +385,26 @@ def _slug(text: str) -> str:
     return re.sub(r"[^0-9A-Za-z.-]+", "-", text).strip("-") or "unknown"
 
 
+def free_stem(out_dir: Path, stem: str, suffixes: Sequence[str]) -> str:
+    """回傳 out_dir 裡還沒被用過的檔名主幹：stem、stem-2、stem-3…（每個 suffix 都不存在才算）。"""
+    candidate, n = stem, 1
+    while any((out_dir / f"{candidate}{s}").exists() for s in suffixes):
+        n += 1
+        candidate = f"{stem}-{n}"
+    return candidate
+
+
+def holdout_problem(paths: Iterable[str | Path | None], queries: Sequence[DevQuery]) -> str | None:
+    """有用到 holdout 時回傳原因，沒有就回傳 None。看檔名，也看題號（防改名的副本）。"""
+    for p in paths:
+        if p is not None and "holdout" in Path(p).name:
+            return f"{Path(p).name} 是 holdout"
+    hits = [q.qid for q in queries if q.qid.startswith(HOLDOUT_QID_PREFIX)]
+    if hits:
+        return f"題目裡有 holdout 的題號（{hits[0]} 等 {len(hits)} 題）"
+    return None
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="引用驗證：LLM 的引用對 dev qrels")
     ap.add_argument("--queries", default="eval/dev.jsonl")
@@ -364,10 +416,12 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--out-dir", type=Path, default=Path("eval/runs"))
     args = ap.parse_args(argv)
 
-    if any("holdout" in Path(p).name for p in (args.queries, args.qrels)):
-        ap.error("不可以拿 holdout 跑引用驗證（holdout 不能用來調系統）")
+    if problem := holdout_problem((args.queries, args.qrels, args.answers), []):
+        ap.error(f"不可以拿 holdout 跑引用驗證（holdout 不能用來調系統）：{problem}")
 
     queries = load_queries(args.queries)
+    if problem := holdout_problem((), queries):
+        ap.error(f"不可以拿 holdout 跑引用驗證（holdout 不能用來調系統）：{problem}")
     qrels = load_qrels(args.qrels)
     groups = same_text_groups(load_chunks(args.chunks))
 
@@ -382,7 +436,10 @@ def main(argv: list[str] | None = None) -> int:
 
         # 每題跑完就寫進 .partial 檔；中途中斷時可以用 --answers 讀這個檔算已跑完的題目
         args.out_dir.mkdir(parents=True, exist_ok=True)
-        partial = args.out_dir / f"citation-{date.today():%Y-%m-%d}-{args.backend}.partial.jsonl"
+        partial_stem = free_stem(
+            args.out_dir, f"citation-{date.today():%Y-%m-%d}-{args.backend}", [".partial.jsonl"]
+        )
+        partial = args.out_dir / f"{partial_stem}.partial.jsonl"
         with partial.open("w", encoding="utf-8", newline="\n") as f:
 
             def save(item: Collected) -> None:
@@ -394,7 +451,11 @@ def main(argv: list[str] | None = None) -> int:
             )
         models = {c.answer.model for c in collected if c.answer is not None}
         model = ",".join(sorted(models)) or args.backend
-        stem = f"citation-{date.today():%Y-%m-%d}-{_slug(model)}"
+        stem = free_stem(
+            args.out_dir,
+            f"citation-{date.today():%Y-%m-%d}-{_slug(model)}",
+            [".answers.jsonl", ".md"],
+        )
         partial.replace(args.out_dir / f"{stem}.answers.jsonl")
 
     models = sorted({c.answer.model for c in collected if c.answer is not None})
