@@ -367,10 +367,15 @@ def term_kind(term: str) -> Literal["char", "bigram", "lexicon", "ascii"]:
     return "lexicon"
 
 
-def _result(query: str, hits: list[Hit], start: float) -> RetrievalResult:
+RetrieverLabel = Literal["bm25", "dense", "hybrid"]
+
+
+def _result(
+    query: str, hits: list[Hit], start: float, retriever: RetrieverLabel = "bm25"
+) -> RetrievalResult:
     # schemas.RetrievalResult.retriever 僅定義 bm25/dense/hybrid；詞法變體均屬 bm25 類
     latency_ms = (time.perf_counter() - start) * 1000
-    return RetrievalResult(query=query, retriever="bm25", hits=hits, latency_ms=latency_ms)
+    return RetrievalResult(query=query, retriever=retriever, hits=hits, latency_ms=latency_ms)
 
 
 # ---- 項級 MaxP 與 RRF 融合（消融變體）----
@@ -459,6 +464,7 @@ class RRFRetriever:
     """以 RRF 融合多個子檢索器的排名（例如整條檢索 ＋ 項級 MaxP）。
 
     pool_k：融合前向每個子檢索器取的候選筆數下限（實際取 max(pool_k, k)）。
+    retriever：結果標成哪一類；BM25 和向量融合時用 "hybrid"。
     """
 
     def __init__(
@@ -467,6 +473,7 @@ class RRFRetriever:
         *,
         k_rrf: int = 60,
         pool_k: int = 50,
+        retriever: RetrieverLabel = "bm25",
     ) -> None:
         if not retrievers:
             raise ValueError("retrievers 不可為空")
@@ -477,6 +484,7 @@ class RRFRetriever:
         self.retrievers = list(retrievers)
         self.k_rrf = k_rrf
         self.pool_k = pool_k
+        self.retriever = retriever
 
     def rank(self, query: str, k: int = 10) -> list[Hit]:
         if k < 1:
@@ -487,7 +495,7 @@ class RRFRetriever:
 
     def search(self, query: str, k: int = 10) -> RetrievalResult:
         start = time.perf_counter()
-        return _result(query, self.rank(query, k), start)
+        return _result(query, self.rank(query, k), start, self.retriever)
 
 
 # ---- 分欄計分 BM25F（消融變體）----

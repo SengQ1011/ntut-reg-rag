@@ -13,6 +13,10 @@
 - bm25-exp-rerank、bm25-exp-rerank-rrf：重排消融變體，列在 RERANK_VARIANTS，底層是 bm25-exp，
   需另外指定（不進 PRESET_NAMES 或預設 ABLATION_NAMES）。device="auto" 又沒有 CUDA 時
   build() 改建 bm25-exp，實際使用的設定用 resolve_rerank() 查。
+- dense、dense-qwen3、dense-harrier 與各自的 bm25-exp-dense*-rrf：向量檢索消融變體，
+  列在 DENSE_VARIANTS，需另外指定。dense* 只用向量（dense 是 bge-m3，其他見 dense.DENSE_MODELS）；
+  bm25-exp-dense*-rrf 用 RRF 融合 bm25-exp 與同一個模型的向量。
+  兩者都和 bm25-exp 比較。沒有 CUDA 時用 CPU 編碼，不退回 BM25。
 
 索引存成 JSON（index/{preset}.json），附「指紋」：索引用的文字（條文＋篇章名）、詞庫內容、
 斷詞設定與斷詞版本（bm25.TOKENIZER_VERSION）、k1、b
@@ -48,6 +52,16 @@ from regrag.retrieval.bm25 import (
     default_field_extractors,
     make_doc_text,
     text_only,
+)
+from regrag.retrieval.dense import (
+    DEFAULT_DENSE_MAX_LENGTH,
+    DEFAULT_DENSE_MODEL,
+    DENSE_MODELS,
+    DenseEncoder,
+    DenseRetriever,
+    dense_model_key,
+    encode_with_cache,
+    make_dense_encoder,
 )
 from regrag.retrieval.lexicon import (
     DEFAULT_PATH,
@@ -89,11 +103,34 @@ _EXTRA_VARIANTS = (
 RERANK_VARIANTS = ("bm25-exp-rerank", "bm25-exp-rerank-rrf")
 # 重排的底層設定，沒有 CUDA 時也退回這個
 RERANK_BASE = "bm25-exp"
+
+
+# 向量檢索變體需額外指定，不放進預設清單；底層 BM25 和比較基準都是 DENSE_BASE
+# 名稱 → (模型短名, 是否和 BM25 融合)。預設模型 bge-m3 的名稱不帶模型名
+def _dense_variant_models() -> dict[str, tuple[str, bool]]:
+    variants: dict[str, tuple[str, bool]] = {}
+    for model in DENSE_MODELS:
+        tag = "dense" if model == DEFAULT_DENSE_MODEL else f"dense-{model}"
+        variants[tag] = (model, False)
+        variants[f"bm25-exp-{tag}-rrf"] = (model, True)
+    return variants
+
+
+_DENSE_VARIANT_MODELS = _dense_variant_models()
+DENSE_VARIANTS = tuple(_DENSE_VARIANT_MODELS)
+DENSE_BASE = "bm25-exp"
 EXPANSION_VARIANTS = frozenset(
-    {"bm25-exp", "bm25-exp-title", "bm25f-exp", "bm25f-exp-rrf", *RERANK_VARIANTS}
+    {
+        "bm25-exp",
+        "bm25-exp-title",
+        "bm25f-exp",
+        "bm25f-exp-rrf",
+        *(name for name, (_, hybrid) in _DENSE_VARIANT_MODELS.items() if hybrid),
+        *RERANK_VARIANTS,
+    }
 )
 _BM25F_VARIANTS = frozenset({"bm25f", "bm25f-exp", "bm25f-exp-rrf"})
-_NON_INDEXABLE = frozenset((*_EXTRA_VARIANTS, *RERANK_VARIANTS))
+_NON_INDEXABLE = frozenset((*_EXTRA_VARIANTS, *RERANK_VARIANTS, *DENSE_VARIANTS))
 # 消融實驗的預設設定（不含需要載入模型的重排變體）；第一個是比較基準
 ABLATION_NAMES = ("bm25-noexp", *_VARIANTS, *_EXTRA_VARIANTS)
 
@@ -105,6 +142,7 @@ Retriever = (
     | PRFRetriever
     | FoldRetriever
     | RerankRetriever
+    | DenseRetriever
 )
 
 
@@ -220,12 +258,18 @@ def build(
     scorer: RerankScorer | None = None,
     rerank_top_n: int = DEFAULT_RERANK_TOP_N,
     device: str = "auto",
+    encoder: DenseEncoder | None = None,
+    dense_cache_dir: str | Path | None = None,
 ) -> Retriever:
     """依設定名稱建立檢索器。
 
     重排變體沒有傳入 scorer 時依 resolve_rerank() 決定要不要重排；退回時不載入模型，
     並在 stderr 印出實際使用的設定。
+    向量變體沒有傳入 encoder 時載入對應的模型；給了 dense_cache_dir 就把條文向量存在
+    dense_cache_path() 指的檔案，條文和模型沒變時直接讀。
     """
+    if name in DENSE_VARIANTS:
+        return _build_dense(name, chunks, k1, b, expansions, encoder, dense_cache_dir, device)
     if name in RERANK_VARIANTS:
         base_ret = build(RERANK_BASE, chunks, k1, b, expansions=expansions)
         if scorer is None and (resolved := resolve_rerank(name, device)) != name:
@@ -304,6 +348,43 @@ def build(
     return BM25Retriever(
         chunks, p.tokenizer, k1, b, query_expander=p.query_expander, doc_text=p.doc_text
     )
+
+
+def dense_variant_model(name: str) -> str:
+    """向量變體用的模型短名（dense.DENSE_MODELS 的 key）。"""
+    if name not in _DENSE_VARIANT_MODELS:
+        raise ValueError(f"{name} 不是向量變體（可用：{', '.join(DENSE_VARIANTS)}）")
+    return _DENSE_VARIANT_MODELS[name][0]
+
+
+def dense_cache_path(cache_dir: str | Path, model: str) -> Path:
+    return Path(cache_dir) / f"dense-{model}.npz"
+
+
+def _build_dense(
+    name: str,
+    chunks: Sequence[Chunk],
+    k1: float,
+    b: float,
+    expansions: str | Path,
+    encoder: DenseEncoder | None,
+    cache_dir: str | Path | None,
+    device: str,
+) -> DenseRetriever | RRFRetriever:
+    model, hybrid = _DENSE_VARIANT_MODELS[name]
+    spec = DENSE_MODELS[model]
+    if encoder is None:
+        encoder = make_dense_encoder(spec, device=device)
+    vectors = None
+    if cache_dir is not None:
+        key = dense_model_key(spec, DEFAULT_DENSE_MAX_LENGTH)
+        path = dense_cache_path(cache_dir, model)
+        vectors = encode_with_cache(chunks, encoder, path, model_key=key)
+    dense = DenseRetriever(chunks, encoder, doc_vectors=vectors, format_query=spec.format_query)
+    if not hybrid:
+        return dense
+    lexical = build(DENSE_BASE, chunks, k1, b, expansions=expansions)
+    return RRFRetriever([lexical, dense], retriever="hybrid")
 
 
 def index_path(index_dir: str | Path, name: str) -> Path:
