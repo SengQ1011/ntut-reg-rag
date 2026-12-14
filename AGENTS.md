@@ -11,6 +11,7 @@
   | `Chunk`（data/chunks.jsonl） | ① | `regrag.ingest.load_chunks(path) -> list[Chunk]` |
   | doc2query 問法（data/expansions.jsonl） | ① | `regrag.ingest.load_expansions(path) -> dict[str, list[str]]`；建索引用 `regrag.ingest.load_query_lookup(path)`，條文修訂後（`text_hash` 不符）不回傳舊問法；完整紀錄用 `regrag.ingest.load_expansion_records(path)`；檢查問法和 chunks 是否一一對應用 `regrag.ingest.coverage_problems(chunks, records) -> list[str]` |
   | 法規快照紀錄（data/manifest.csv） | ① | `regrag.ingest.load_latest_main_snapshots(manifest_path) -> dict[str, SnapshotRecord]`：每部法規最新的本文快照，抓取日期看 `fetched_at` |
+  | 收錄的法規名稱（data/chunks.jsonl 篇名＋data/inventory.csv 的 aliases） | ① | `regrag.ingest.load_collected_names() -> frozenset[str]`；比對前用 `regrag.ingest.normalize_name` |
   | `RetrievalResult` | ② | `regrag.retrieval.search(query, k=10) -> RetrievalResult` |
   | `Answer` | ③ | `regrag.llm.answer(query, k=5, backend="ollama") -> Answer`；要先拿到檢索結果再拿回答時用 `regrag.llm.answer_steps(query, k=5, backend="ollama", program=None, clarify=False, default_program=None)`，`clarify=True` 時第二步可能是 `Clarification` 而不是 `Answer` |
   | `DevQuery`（eval/dev.jsonl、eval/holdout.jsonl） | ④ | `regrag.evaluation.load_queries(path) -> list[DevQuery]` |
@@ -28,7 +29,7 @@
 - 不要改寫條文原文；Chunk.text 必須和原始檔一致。
 - 任何新函式都要有 pytest，測試用 tests/fixtures 的假資料，不要連網、不要呼叫 LLM。
 - 假資料的 doc_id 一律以 `fake-` 開頭，不要混進 data/。
-- eval/holdout.jsonl 是最後對照用的 10–20 題，調參時不要拿它的分數來改系統。
+- eval/holdout.jsonl 與 eval/holdout.qrels（58 題，48 題有解）是驗證用的第二份題目：可以拿來比較檢索設定、做功能選擇（例如 #45 的 RRF），不拿來調個別參數，也不要因為系統答不出來而刪題或改標註。分數已經看過，報告時要註明它不是未看過的對照。
 - 不要把 API key 寫進程式，一律讀環境變數（.env 已在 .gitignore）。
 - 交付前執行：uv run ruff check . && uv run ruff format . && uv run pytest
 
