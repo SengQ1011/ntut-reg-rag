@@ -422,6 +422,10 @@ def test_borrowed_articles_stay_first_after_rerank(
     assert [h.chunk_id for h in first.hits] == [c.chunk_id for c in expected]
     assert [h.rank for h in first.hits] == [1, 2, 3, 4]
     assert len(scorer.calls) == 1
+    # 補進來的條文原本帶 BM25 分數，其餘是 RRF 分數；整份分數仍要隨 rank 遞減
+    scores = [h.score for h in first.hits]
+    assert scores == sorted(scores, reverse=True)
+    assert scores[1] > scores[2]
 
 
 @pytest.mark.parametrize("reranking", [True, False])
@@ -490,4 +494,20 @@ def test_on_rerank_stays_silent_when_only_borrowed_articles_remain(
 
     assert [h.chunk_id for h in first.hits] == [leave.chunk_id]
     assert scorer.calls == []
+    assert reports == []
+
+
+def test_rerank_failure_answers_in_original_order(patch, mixed):
+    """打分失敗時照原順序回答，也不回報重排。"""
+
+    def broken(query, docs):
+        raise RuntimeError("CUDA out of memory")
+
+    rerank.set_scorer(broken)
+    patch(mixed)
+    reports: list[str] = []
+
+    first, _ = llm.answer_steps(mixed.query, k=3, on_rerank=lambda: reports.append("reranked"))
+
+    assert first.hits == mixed.hits[:3]
     assert reports == []

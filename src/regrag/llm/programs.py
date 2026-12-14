@@ -9,7 +9,7 @@ import re
 from dataclasses import dataclass
 from typing import Literal, get_args
 
-from regrag.schemas import Chunk, RetrievalResult
+from regrag.schemas import Chunk, Hit, RetrievalResult
 
 Program = Literal["大學部", "進修部二年制", "進修部四年制", "研究所", "碩士在職專班", "五專部"]
 PROGRAMS: tuple[Program, ...] = get_args(Program)
@@ -238,6 +238,7 @@ def add_borrowed(
     被比照的條文原文沒有學制名稱，加了名稱常排不進前 k，所以看 plain。
     plain 的前 k 條有被比照的條文時，「比照」那條和它們排到最前面，擠掉最後幾條。
     reranked：result 重排過時，靠重排才進前 k 條的被比照條文也一樣處理。
+    這時補進來的條文分數改成從其餘條文的最高分逐名加 1，只表示順序（見 _scores_on_top）。
     順序不能反過來：排在後面時，模型常照著內容回答，citations 卻填成別條。
     """
     top = keep_programs(plain, programs, k).hits
@@ -252,8 +253,20 @@ def add_borrowed(
     needed = [*referrers, *borrowed][:k]
     needed_ids = {h.chunk_id for h in needed}
     others = [h for h in result.hits if h.chunk_id not in needed_ids][: k - len(needed)]
-    hits = [h.model_copy(update={"rank": r}) for r, h in enumerate([*needed, *others], start=1)]
+    ranked = [*needed, *others]
+    scores = _scores_on_top(needed, others) if reranked else [h.score for h in ranked]
+    hits = [
+        h.model_copy(update={"rank": r, "score": score})
+        for r, (h, score) in enumerate(zip(ranked, scores, strict=True), start=1)
+    ]
     return result.model_copy(update={"hits": hits})
+
+
+def _scores_on_top(needed: list[Hit], others: list[Hit]) -> list[float]:
+    """重排後 others 是 RRF 分數，needed 是 BM25 分數，尺度不同；needed 改成從 others
+    最高分逐名加 1，整份分數才會隨 rank 遞減，依 score 排序的工具不會讀錯名次。"""
+    top = others[0].score if others else 0.0
+    return [top + len(needed) - i for i in range(len(needed))] + [h.score for h in others]
 
 
 @dataclass(frozen=True)
