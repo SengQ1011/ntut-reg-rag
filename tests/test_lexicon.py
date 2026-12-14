@@ -129,3 +129,42 @@ def test_alnum_only_terms_not_added():
     assert lex.synonyms["英檢"] == ("toeic",)  # 口語擴展的目標仍可是英數
     tok = lx.make_tokenizer(lex)
     assert tok("toeic 550").count("toeic") == 1
+
+
+# ---- 查詢時拿掉問句用語 ----
+
+
+def test_strip_question_words_longest_first():
+    # 「可不可以」要整個拿掉，不能先被「可以」切掉而留下「可不」
+    assert lx.strip_question_words("可不可以停修").split() == ["停修"]
+
+
+def test_strip_question_words_leaves_space_between():
+    """換成空白，前後兩個字不會被接成一個不存在的兩字詞（「轉系」「申請」中間不會出現「系申」）。"""
+    tokens = bigram_tokenize(lx.strip_question_words("我想轉系可以申請嗎"))
+    assert "系申" not in tokens and "轉系" in tokens and "申請" in tokens
+    assert "可以" not in tokens and "我" not in tokens
+
+
+def test_strip_question_words_keeps_content_words():
+    # 不收「他」「了」這類單字，「其他」「了解」不能被拆壞
+    assert lx.strip_question_words("有其他證明") == "有其他證明"
+    assert lx.strip_question_words("想了解規定") == "想了解規定"
+
+
+def test_query_rewriter_expands_on_original_query(lex):
+    """口語擴展用原句比對，接上的校規用詞不會被當成問句用語拿掉。"""
+    rewrite = lx.make_query_rewriter(lex)
+    out = rewrite("被當一半可以怎麼辦")
+    assert out.split() == ["被當一半", "不及格", "二分之一"]
+
+
+def test_query_rewriter_without_synonyms_only_strips():
+    rewrite = lx.make_query_rewriter(lx.Lexicon())
+    assert rewrite("什麼時候可以加退選？").split() == ["加退選？"]
+
+
+def test_only_question_words_gives_no_hits(chunks):
+    """整句都是問句用語時沒有任何查詢詞，檢索結果為空（③ 會直接拒答）。"""
+    r = BM25Retriever(chunks, query_expander=lx.make_query_rewriter(lx.Lexicon()))
+    assert r.search("可以嗎？", k=5).hits == []

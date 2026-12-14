@@ -19,6 +19,11 @@ class OllamaError(RuntimeError):
     """連不到 Ollama、模型沒 pull、逾時等錯誤。訊息裡附上怎麼修。"""
 
 
+class OllamaUnavailableError(OllamaError):
+    """連不到 Ollama 或回應逾時。服務恢復後原樣重送就可能成功；
+    模型沒 pull 這類要人處理的錯誤不屬於這裡。"""
+
+
 class OllamaContextOverflowError(OllamaError):
     """prompt 超過 num_ctx。Ollama 預設會默默截掉 prompt 前段（連回答規則一起），所以請求一律帶
     truncate=false，讓它改成報錯。prompt_tokens 是 Ollama 回報的實際長度，讀不到時為 None。"""
@@ -155,11 +160,11 @@ class OllamaClient:
                 f"（模型不存在的話請先執行 ollama pull {self.model}）"
             ) from e
         except urllib.error.URLError as e:
-            raise OllamaError(
+            raise OllamaUnavailableError(
                 f"連不到 Ollama（{self._host}）：{e.reason}。請確認 Ollama 已啟動"
             ) from e
         except TimeoutError as e:
-            raise OllamaError(f"Ollama 回應逾時（超過 {self._timeout_s} 秒）") from e
+            raise OllamaUnavailableError(f"Ollama 回應逾時（超過 {self._timeout_s} 秒）") from e
 
 
 def _overflow_error(message: str) -> OllamaContextOverflowError:

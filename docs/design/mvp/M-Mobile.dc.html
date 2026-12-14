@@ -1,0 +1,280 @@
+<!doctype html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<title>北科校規問答・MVP・手機</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&amp;family=Noto+Serif+TC:wght@600;700&amp;display=swap">
+<style>
+.th{--bd-0b4a8f:#0B4A8F;--bd-9aabbd:#9AABBD;--bd-b8c6d6:#B8C6D6;--bd-c9d7e8:#C9D7E8;--bd-d3dce6:#D3DCE6;--bd-dce3ea:#DCE3EA;--bd-e3eaf2:#E3EAF2;--bd-eef2f6:#EEF2F6;--bg-0b4a8f:#0B4A8F;--bg-0f1b2d:#0F1B2D;--bg-c9d7e8:#C9D7E8;--bg-dce3ea:#DCE3EA;--bg-e1e8ef:#E1E8EF;--bg-e8f0fa:#E8F0FA;--bg-e9eef3:#E9EEF3;--bg-eef2f6:#EEF2F6;--bg-f6f8fa:#F6F8FA;--bg-f9fbfd:#F9FBFD;--bg-fff1db:#FFF1DB;--bg-ffffff:#FFFFFF;--bg-rgba-15-27-45-0-32:rgba(15,27,45,0.32);--bg-rgba-246-248-250-0:rgba(246,248,250,0);--fg-08386c:#08386C;--fg-0b4a8f:#0B4A8F;--fg-0f1b2d:#0F1B2D;--fg-17784a:#17784A;--fg-1e2b3c:#1E2B3C;--fg-4a5868:#4A5868;--fg-8a4b00:#8A4B00;--fg-ffffff:#FFFFFF;--ol-0b4a8f:#0B4A8F;--sh-rgba-11-74-143-0-16:rgba(11,74,143,0.16);--sh-rgba-15-27-45-0-08:rgba(15,27,45,0.08);--sh-rgba-15-27-45-0-16:rgba(15,27,45,0.16);--sh-rgba-15-27-45-0-18:rgba(15,27,45,0.18);--sh-rgba-15-27-45-0-20:rgba(15,27,45,0.20);--sh-rgba-15-27-45-0-22:rgba(15,27,45,0.22)}
+.th{color:var(--fg-0f1b2d)}
+.tgl{position:relative;overflow:hidden}
+.wheel{position:absolute;left:-1px;top:-1px;width:44px;height:44px;transform-origin:22px 52px;transition:transform 0.6s cubic-bezier(0.65,0,0.35,1)}
+.spoke{position:absolute;left:0;top:0;width:44px;height:44px;display:flex;align-items:center;justify-content:center;transform-origin:22px 52px}
+@media (prefers-reduced-motion: reduce){.wheel{transition:none}}
+.th.tt,.th.tt *:not(.wheel):not(.spoke){transition:background-color 0.6s cubic-bezier(0.65,0,0.35,1),color 0.6s cubic-bezier(0.65,0,0.35,1),border-color 0.6s cubic-bezier(0.65,0,0.35,1),box-shadow 0.6s cubic-bezier(0.65,0,0.35,1),fill 0.6s,stroke 0.6s !important}
+@media (prefers-reduced-motion: reduce){.th.tt,.th.tt *{transition:none !important}}
+::view-transition-old(root),::view-transition-new(root){animation:none;mix-blend-mode:normal}
+@keyframes trashDrop{0%{transform:translateY(0) rotate(0)}15%{transform:translateY(-10px) rotate(calc(var(--rot) * -0.2))}100%{transform:translateY(115vh) rotate(var(--rot));opacity:0.9}}
+.falling .sc,.falling .noscroll{overflow:hidden}
+.falling main section > *{animation:trashDrop 0.7s cubic-bezier(0.5,0,0.9,0.5) both;--rot:7deg}
+.th.falling nav{opacity:0 !important;pointer-events:none;transition:opacity 0.2s}
+@keyframes heroDrop{0%{transform:translateY(-160px);opacity:0}60%{opacity:1}100%{transform:translateY(0);opacity:1}}
+.cleared .hero > *{animation:heroDrop 0.6s cubic-bezier(0.34,1.4,0.64,1) both}
+.cleared .hero > *:nth-child(1){animation-delay:0s}
+.cleared .hero > *:nth-child(2){animation-delay:0.06s}
+.cleared .hero > *:nth-child(3){animation-delay:0.12s}
+.cleared .hero > *:nth-child(4){animation-delay:0.18s}
+.cleared nav{display:none}
+@media (prefers-reduced-motion: reduce){.falling main section > *,.cleared .hero > *{animation:none}}
+
+@keyframes backUp{0%{transform:translateY(48px);opacity:0}100%{transform:translateY(0);opacity:1}}
+.restored main section > *{animation:backUp 0.45s cubic-bezier(0.22,1,0.36,1) both}
+.restored main section:nth-of-type(1) > *{animation-delay:0s}
+.restored main section:nth-of-type(2) > *{animation-delay:0.06s}
+.restored main section:nth-of-type(3) > *{animation-delay:0.12s}
+@media (prefers-reduced-motion: reduce){.restored main section > *{animation:none}}
+.th.dk{--bd-0b4a8f:#5E97DC;--bd-9aabbd:#6B7C90;--bd-b8c6d6:#3E4D62;--bd-c9d7e8:#364357;--bd-d3dce6:#303C4C;--bd-dce3ea:#2A3544;--bd-e3eaf2:#243040;--bd-eef2f6:#202B37;--bg-0b4a8f:#2F6DBF;--bg-0f1b2d:#2B3949;--bg-c9d7e8:#3A485C;--bg-dce3ea:#2B3747;--bg-e1e8ef:#283444;--bg-e8f0fa:#16304F;--bg-e9eef3:#222D3A;--bg-eef2f6:#1E2833;--bg-f6f8fa:#0D131A;--bg-f9fbfd:#1A2330;--bg-fff1db:#3A2A0F;--bg-ffffff:#161E29;--bg-rgba-15-27-45-0-32:rgba(0,0,0,0.55);--bg-rgba-246-248-250-0:rgba(13,19,26,0);--fg-08386c:#B6D3F8;--fg-0b4a8f:#8DB9F2;--fg-0f1b2d:#E6EDF5;--fg-17784a:#5FCB95;--fg-1e2b3c:#CDD7E2;--fg-4a5868:#9EADBF;--fg-8a4b00:#F0B866;--fg-ffffff:#FFFFFF;--ol-0b4a8f:#8DB9F2;--sh-rgba-11-74-143-0-16:rgba(141,185,242,0.25);--sh-rgba-15-27-45-0-08:rgba(0,0,0,0.24);--sh-rgba-15-27-45-0-16:rgba(0,0,0,0.48);--sh-rgba-15-27-45-0-18:rgba(0,0,0,0.54);--sh-rgba-15-27-45-0-20:rgba(0,0,0,0.60);--sh-rgba-15-27-45-0-22:rgba(0,0,0,0.60);color-scheme:dark}
+
+body{margin:0;background:var(--bg-f6f8fa);font-family:"Noto Sans TC",system-ui,sans-serif;color:var(--fg-0f1b2d)}
+a{color:var(--fg-0b4a8f)}a:hover{color:var(--fg-08386c)}.openx:hover{border-color:var(--bd-0b4a8f) !important;background:var(--bg-e8f0fa) !important}
+.hide{display:none !important}
+.act:hover{background:var(--bg-e9eef3) !important;color:var(--fg-0f1b2d) !important}
+.act:focus-visible,.ref:focus-visible,.chip:focus-visible,.ex:focus-visible,.pill:focus-visible{outline:2px solid var(--ol-0b4a8f);outline-offset:1px}
+.ref:hover .ref-title{color:var(--fg-08386c)}
+.pill:hover{border-color:var(--bd-0b4a8f) !important;color:var(--fg-0b4a8f) !important}
+.chev{transition:transform 0.2s ease}.chev.on{transform:rotate(90deg)}
+.composer:focus-within{border-color:var(--bd-0b4a8f) !important;box-shadow:0 4px 20px var(--sh-rgba-11-74-143-0-16) !important}
+.send.ready{background:var(--bg-0b4a8f) !important;color:var(--fg-ffffff) !important}
+.chip{min-height:44px;padding:0 14px;border-radius:999px;border:1px solid var(--bd-c9d7e8);background:var(--bg-ffffff);color:var(--fg-0f1b2d);font:inherit;font-size:14px;cursor:pointer}
+.chip.on{border-color:var(--bd-0b4a8f);background:var(--bg-e8f0fa);color:var(--fg-0b4a8f);font-weight:700}
+.toast{opacity:0;transform:translate(-50%,8px);visibility:hidden;transition:opacity 0.18s ease-in,transform 0.18s ease-in,visibility 0s linear 0.18s}
+.toast.on{opacity:1;transform:translate(-50%,0);visibility:visible;transition:opacity 0.22s ease-out,transform 0.22s ease-out,visibility 0s}
+.xw{display:grid;grid-template-rows:0fr;opacity:0;visibility:hidden;transition:grid-template-rows 0.22s ease,opacity 0.16s ease,visibility 0s linear 0.22s}
+.xw.on{grid-template-rows:1fr;opacity:1;visibility:visible;transition:grid-template-rows 0.26s ease,opacity 0.22s ease 0.04s,visibility 0s}
+@keyframes pulse{0%,100%{opacity:0.35;transform:scale(0.85)}50%{opacity:1;transform:scale(1)}}
+@keyframes shimmer{0%{background-position:100% 0}100%{background-position:-100% 0}}
+.rail{transition:opacity 0.2s ease-out,transform 0.24s ease-out,visibility 0s}
+.rail.off{opacity:0;visibility:hidden;pointer-events:none;transform:translate(24px,-50%) !important;transition:opacity 0.5s ease-in,transform 0.5s ease-in,visibility 0s linear 0.5s}
+.rail:hover,.rail:focus-within{opacity:1 !important;visibility:visible !important;pointer-events:auto !important;transform:translate(0,-50%) !important}
+@media (prefers-reduced-motion: reduce){.rail,.rail.off{transition:none}}
+@media (min-width:1041px){.rail.off{opacity:1;visibility:visible;pointer-events:auto;transform:translate(0,-50%) !important;transition:none}}
+@media (max-width:1040px){.rail{right:6px !important}.rail .node{width:24px !important}.rail .tip{right:32px !important}}
+@media (max-width:760px){.rail{display:none !important}}
+.node:hover .tip,.node:focus-visible .tip{opacity:1 !important}
+.node:hover .dot{border-color:var(--bd-0b4a8f) !important}
+.node:focus-visible{outline:2px solid var(--ol-0b4a8f);outline-offset:2px;border-radius:999px}
+.npill{position:absolute;top:76px;left:50%;z-index:5;display:flex;align-items:center;height:44px;background:var(--bg-0f1b2d);color:var(--fg-ffffff);border-radius:999px;box-shadow:0 4px 16px var(--sh-rgba-15-27-45-0-22);transform:translate(-50%,0);transition:opacity 0.2s ease-out,transform 0.24s ease-out,visibility 0s}
+.npill.off{opacity:0;visibility:hidden;pointer-events:none;transform:translate(-50%,-10px);transition:opacity 0.5s ease-in,transform 0.5s ease-in,visibility 0s linear 0.5s}
+.nbtn{width:44px;height:44px;background:none;border:0;color:var(--fg-ffffff);cursor:pointer;display:flex;align-items:center;justify-content:center;border-radius:999px;padding:0}
+.nbtn.dis{opacity:0.35}
+.nlab{height:44px;padding:0 4px;background:none;border:0;color:var(--fg-ffffff);font:inherit;font-size:14px;font-weight:700;white-space:nowrap;display:flex;align-items:center;gap:4px;cursor:default}
+button.nlab{cursor:pointer}
+.nchev{transition:transform 0.2s ease}.nchev.on{transform:rotate(180deg)}
+.npanel{position:absolute;top:128px;left:16px;right:16px;z-index:6;background:var(--bg-ffffff);border:1px solid var(--bd-dce3ea);border-radius:14px;box-shadow:0 8px 28px var(--sh-rgba-15-27-45-0-16);padding:6px;display:flex;flex-direction:column;opacity:0;visibility:hidden;transform:translateY(-6px);transition:opacity 0.16s ease-in,transform 0.16s ease-in,visibility 0s linear 0.16s}
+.npanel.on{opacity:1;visibility:visible;transform:translateY(0);transition:opacity 0.2s ease-out,transform 0.2s ease-out,visibility 0s}
+.nscrim{position:absolute;inset:0;z-index:4;background:transparent;border:0;padding:0;display:none}
+.nscrim.on{display:block}
+.nitem{min-height:48px;display:flex;align-items:center;gap:12px;text-align:left;padding:0 12px;border:0;border-radius:10px;background:var(--bg-ffffff);color:var(--fg-0f1b2d);font:inherit;font-size:15px;cursor:pointer}
+.nitem.on{background:var(--bg-e8f0fa);color:var(--fg-0b4a8f);font-weight:700}
+.nitem .nn{flex:0 0 auto;width:22px;height:22px;border-radius:999px;border:1.5px solid var(--bd-9aabbd);display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:700;color:var(--fg-4a5868)}
+.nitem.on .nn{border-color:var(--bd-0b4a8f);background:var(--bg-0b4a8f);color:var(--fg-ffffff)}
+.nitem .nq{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fwrap{position:relative;border-radius:28px;overflow:hidden;box-shadow:0 4px 20px var(--sh-rgba-15-27-45-0-08)}
+.fA{transition:transform 0.34s cubic-bezier(0.2,0.8,0.2,1) 0.04s,opacity 0.28s ease 0.04s,visibility 0s}
+.fA.back{visibility:hidden;pointer-events:none;opacity:0;transform:translateY(10px);transition:transform 0.3s ease-in,opacity 0.24s ease,visibility 0s linear 0.3s}
+.fB{position:absolute;left:0;right:0;top:0;bottom:0;border-radius:28px;background:var(--bg-0f1b2d);color:var(--fg-ffffff);display:flex;align-items:center;justify-content:space-between;transform:translateY(-110%);visibility:hidden;pointer-events:none;transition:transform 0.24s ease-in,visibility 0s linear 0.24s}
+.fB.front{transform:translateY(0);visibility:visible;pointer-events:auto;transition:transform 0.32s cubic-bezier(0.2,0.8,0.2,1),visibility 0s}
+.fbtn{width:64px;align-self:stretch;background:none;border:0;color:var(--fg-ffffff);cursor:pointer;display:flex;align-items:center;justify-content:center;border-radius:28px;padding:0;min-height:56px}
+.fbtn.dis{opacity:0.35}
+@media (prefers-reduced-motion: reduce){.fA,.fB,.fB.front{transition:none}}
+.flab{align-self:stretch;min-height:56px;padding:0 8px;background:none;border:0;color:var(--fg-ffffff);font:inherit;font-size:15px;font-weight:700;white-space:nowrap;display:flex;align-items:center;gap:6px;cursor:pointer}
+.bscrim{position:absolute;left:0;right:0;top:0;bottom:0;z-index:8;background:var(--bg-rgba-15-27-45-0-32);border:0;padding:0;opacity:0;visibility:hidden;transition:opacity 0.2s ease-in,visibility 0s linear 0.2s}
+.bscrim.on{opacity:1;visibility:visible;transition:opacity 0.24s ease-out,visibility 0s}
+.bsheet{position:absolute;left:0;right:0;bottom:0;z-index:9;max-height:62%;overflow-y:auto;background:var(--bg-ffffff);border-radius:20px 20px 0 0;box-shadow:0 -8px 28px var(--sh-rgba-15-27-45-0-18);padding:10px 12px 20px;display:flex;flex-direction:column;gap:2px;transform:translateY(105%);visibility:hidden;transition:transform 0.24s ease-in,visibility 0s linear 0.24s}
+.bsheet.on{transform:translateY(0);visibility:visible;transition:transform 0.3s cubic-bezier(0.2,0.8,0.2,1),visibility 0s}
+@media (prefers-reduced-motion: reduce){.bscrim,.bsheet,.bsheet.on{transition:none}}
+.noscroll::-webkit-scrollbar{display:none;width:0;height:0}
+.dotp{animation:pulse 1.2s ease-in-out infinite}
+.sk{height:14px;border-radius:7px;background:linear-gradient(90deg,var(--bg-eef2f6) 25%,var(--bg-e1e8ef) 50%,var(--bg-eef2f6) 75%);background-size:200% 100%;animation:shimmer 1.6s linear infinite}
+@media (prefers-reduced-motion: reduce){.toast,.toast.on,.xw,.xw.on,.chev{transition:none}.dotp,.sk{animation:none}}
+</style>
+</helmet>
+<div class="{{ themeCls }}" style="width:390px;height:844px;position:relative;display:flex;flex-direction:column;background:var(--bg-f6f8fa);overflow:hidden"><header style="background:var(--bg-ffffff);border-bottom:1px solid var(--bd-dce3ea);flex-shrink:0"><div style="max-width:1040px;margin:0 auto;padding:12px 16px;display:flex;align-items:center;gap:8px"><svg width="32" height="32" viewBox="0 0 40 40" aria-hidden="true"><path d="M5 20a15 15 0 0 1 30 0" fill="none" stroke="#0B4A8F" style="stroke:var(--fg-0b4a8f)" stroke-width="4" stroke-linecap="round"></path><path d="M35 20a15 15 0 0 1-30 0" fill="none" stroke="#17784A" style="stroke:var(--fg-17784a)" stroke-width="4" stroke-dasharray="4.5 3"></path><circle cx="20" cy="20" r="5.5" fill="none" stroke="#0B4A8F" style="stroke:var(--fg-0b4a8f)" stroke-width="2.5"></circle></svg><span style="font-family:'Noto Serif TC',serif;font-weight:700;font-size:18px;letter-spacing:0.04em;flex-grow:1">北科校規問答</span><button type="button" aria-label="清除紀錄" onClick="{{ onClear }}" style="width:44px;height:44px;border-radius:10px;border:1px solid var(--bd-dce3ea);background:var(--bg-ffffff);color:var(--fg-0f1b2d);display:flex;align-items:center;justify-content:center;cursor:pointer"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"></path></svg></button><button type="button" class="tgl" aria-label="切換深色模式" aria-pressed="{{ dark }}" onClick="{{ onTheme }}" style="width:44px;height:44px;border-radius:10px;border:1px solid var(--bd-dce3ea);background:var(--bg-ffffff);color:var(--fg-0f1b2d);display:flex;align-items:center;justify-content:center;cursor:pointer"><span class="wheel" aria-hidden="true" style="transform:rotate({{ wheelDeg }}deg)"><span class="spoke" style="transform:rotate(0deg)"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"></path></svg></span><span class="spoke" style="transform:rotate(90deg)"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"></path></svg></span><span class="spoke" style="transform:rotate(180deg)"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"></path></svg></span><span class="spoke" style="transform:rotate(270deg)"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"></path></svg></span></span></button></div></header><div class="noscroll" ref="{{ setScroller }}" onScroll="{{ onScroll }}" style="flex:1 1 auto;min-height:0;overflow-y:auto;scrollbar-width:none;position:relative;-webkit-mask-image:linear-gradient(to bottom,transparent 0,#000 56px);mask-image:linear-gradient(to bottom,transparent 0,#000 56px)"><main style="width:100%;max-width:880px;margin:0 auto;padding:20px 14px 168px;box-sizing:border-box;display:flex;flex-direction:column;gap:40px"><sc-if value="{{ showChat }}" hint-placeholder-val="{{ true }}"><section id="turn-1" data-turn="0" style="display:flex;flex-direction:column;gap:20px;scroll-margin-top:40px"><div style="display:flex;justify-content:flex-end"><p style="margin:0;max-width:78%;padding:12px 18px;border-radius:16px 16px 4px 16px;background:var(--bg-0b4a8f);color:var(--fg-ffffff);font-size:16px;line-height:1.6">輔系跟雙主修差在哪？</p></div><article style="background:var(--bg-ffffff);border:1px solid var(--bd-dce3ea);border-radius:16px 16px 16px 4px;padding:28px 32px;display:flex;flex-direction:column;gap:18px"><p style="margin:0;font-size:17px;line-height:1.9;white-space:pre-line">兩者主要差在要修的學分，和畢業證書上的註記方式：
+・輔系：修另一系指定的課程，畢業證書加註輔系名稱。
+・雙主修：要修完另一系的專業必修，學分比輔系多，畢業證書加註雙主修學系。
+
+兩種都要在規定期限內提出申請，並經主系和加修學系同意。</p><div style="display:flex;flex-direction:column;border-top:1px solid var(--bd-e3eaf2);padding-top:14px"><span style="font-size:13px;font-weight:700;color:var(--fg-4a5868);letter-spacing:0.08em;padding-bottom:4px">引用條文</span><button type="button" class="ref" aria-expanded="{{ ex.p1a }}" onClick="{{ tg.p1a }}" style="text-align:left;width:100%;min-height:44px;padding:8px 0;border:none;background:transparent;color:var(--fg-0f1b2d);font:inherit;font-size:15px;display:flex;align-items:center;gap:10px;flex-wrap:nowrap;cursor:pointer;box-sizing:border-box"><svg class="{{ chev.p1a }}" width="16" height="16" style="stroke:var(--fg-4a5868);flex-shrink:0" viewBox="0 0 24 24" fill="none" stroke="#4A5868" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg><span style="flex-grow:1;display:flex;align-items:baseline;gap:10px;flex-wrap:wrap"><span class="ref-title" style="color:var(--fg-0b4a8f);font-weight:500">學生修讀輔系辦法　第4條</span></span></button><div class="{{ exw.p1a }}"><div style="overflow:hidden;min-height:0"><blockquote style="margin:0 0 6px 26px;padding:2px 0 2px 16px;border-left:2px solid var(--bd-c9d7e8);font-family:'Noto Serif TC',serif;font-size:15px;line-height:2;color:var(--fg-1e2b3c)">修讀輔系學生應修畢輔系所訂之科目及學分，經審查合格者，於畢業證書加註輔系名稱。</blockquote><p style="margin:0 0 10px 42px;font-size:13px;color:var(--fg-4a5868);display:flex;gap:12px;flex-wrap:wrap;align-items:center"><span>教務處・最後修正 2024-06-12</span><a href="#" class="openx" style="min-height:36px;padding:0 12px;border:1px solid var(--bd-c9d7e8);border-radius:8px;background:var(--bg-ffffff);color:var(--fg-0b4a8f);font-size:13px;font-weight:500;text-decoration:none;display:inline-flex;align-items:center;gap:4px;box-sizing:border-box">開啟原文 ↗</a></p></div></div><button type="button" class="ref" aria-expanded="{{ ex.p1b }}" onClick="{{ tg.p1b }}" style="text-align:left;width:100%;min-height:44px;padding:8px 0;border:none;border-top:1px solid var(--bd-eef2f6);background:transparent;color:var(--fg-0f1b2d);font:inherit;font-size:15px;display:flex;align-items:center;gap:10px;flex-wrap:nowrap;cursor:pointer;box-sizing:border-box"><svg class="{{ chev.p1b }}" width="16" height="16" style="stroke:var(--fg-4a5868);flex-shrink:0" viewBox="0 0 24 24" fill="none" stroke="#4A5868" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg><span style="flex-grow:1;display:flex;align-items:baseline;gap:10px;flex-wrap:wrap"><span class="ref-title" style="color:var(--fg-0b4a8f);font-weight:500">學生修讀雙主修辦法　第5條</span></span></button><div class="{{ exw.p1b }}"><div style="overflow:hidden;min-height:0"><blockquote style="margin:0 0 6px 26px;padding:2px 0 2px 16px;border-left:2px solid var(--bd-c9d7e8);font-family:'Noto Serif TC',serif;font-size:15px;line-height:2;color:var(--fg-1e2b3c)">修讀雙主修學生應修畢加修學系之專業必修科目及學分，合格者於畢業證書加註雙主修學系名稱。</blockquote><p style="margin:0 0 10px 42px;font-size:13px;color:var(--fg-4a5868);display:flex;gap:12px;flex-wrap:wrap;align-items:center"><span>教務處・最後修正 2024-06-12</span><a href="#" class="openx" style="min-height:36px;padding:0 12px;border:1px solid var(--bd-c9d7e8);border-radius:8px;background:var(--bg-ffffff);color:var(--fg-0b4a8f);font-size:13px;font-weight:500;text-decoration:none;display:inline-flex;align-items:center;gap:4px;box-sizing:border-box">開啟原文 ↗</a></p></div></div></div></article><div style="display:flex;align-items:center;gap:2px;margin-top:-12px;padding:0 6px"><button type="button" aria-label="複製回答" title="複製" onClick="{{ onCopy }}" class="act" style="width:36px;height:36px;border-radius:8px;border:none;background:transparent;color:var(--fg-4a5868);display:flex;align-items:center;justify-content:center;cursor:pointer"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"></rect><path d="M15 5V4a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h1"></path></svg></button><button type="button" aria-label="有幫助" title="有幫助" onClick="{{ onUpT }}" class="act" style="width:36px;height:36px;border-radius:8px;border:none;background:transparent;color:var(--fg-4a5868);display:flex;align-items:center;justify-content:center;cursor:pointer"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 11v9H4v-9h3zM7 11l4-8a2 2 0 0 1 2 2v4h6a2 2 0 0 1 2 2.3l-1.2 7A2 2 0 0 1 17.8 20H7"></path></svg></button><button type="button" aria-label="沒幫助" title="沒幫助" onClick="{{ onDownT }}" class="act" style="width:36px;height:36px;border-radius:8px;border:none;background:transparent;color:var(--fg-4a5868);display:flex;align-items:center;justify-content:center;cursor:pointer"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 13V4h3v9h-3zM17 13l-4 8a2 2 0 0 1-2-2v-4H5a2 2 0 0 1-2-2.3l1.2-7A2 2 0 0 1 6.2 4H17"></path></svg></button></div></section><section id="turn-2" data-turn="1" style="display:flex;flex-direction:column;gap:20px;scroll-margin-top:40px"><div style="display:flex;justify-content:flex-end"><p style="margin:0;max-width:78%;padding:12px 18px;border-radius:16px 16px 4px 16px;background:var(--bg-0b4a8f);color:var(--fg-ffffff);font-size:16px;line-height:1.6">英文畢業門檻沒過還能畢業嗎？</p></div><article style="background:var(--bg-ffffff);border:1px solid var(--bd-dce3ea);border-radius:16px 16px 16px 4px;padding:28px 32px;display:flex;flex-direction:column;gap:18px"><p style="margin:0;font-size:17px;line-height:1.9">可以，但要先補救。沒通過校外英語檢定的學生，可以修習學校開設的英語補救課程，及格後視同通過畢業門檻。</p><div style="display:flex;flex-direction:column;border-top:1px solid var(--bd-e3eaf2);padding-top:14px"><span style="font-size:13px;font-weight:700;color:var(--fg-4a5868);letter-spacing:0.08em;padding-bottom:4px">引用條文</span><button type="button" class="ref" aria-expanded="{{ ex.p2a }}" onClick="{{ tg.p2a }}" style="text-align:left;width:100%;min-height:44px;padding:8px 0;border:none;background:transparent;color:var(--fg-0f1b2d);font:inherit;font-size:15px;display:flex;align-items:center;gap:10px;flex-wrap:nowrap;cursor:pointer;box-sizing:border-box"><svg class="{{ chev.p2a }}" width="16" height="16" style="stroke:var(--fg-4a5868);flex-shrink:0" viewBox="0 0 24 24" fill="none" stroke="#4A5868" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg><span style="flex-grow:1;display:flex;align-items:baseline;gap:10px;flex-wrap:wrap"><span class="ref-title" style="color:var(--fg-0b4a8f);font-weight:500">英語能力畢業門檻實施要點　第6條</span></span></button><div class="{{ exw.p2a }}"><div style="overflow:hidden;min-height:0"><blockquote style="margin:0 0 6px 26px;padding:2px 0 2px 16px;border-left:2px solid var(--bd-c9d7e8);font-family:'Noto Serif TC',serif;font-size:15px;line-height:2;color:var(--fg-1e2b3c)">未通過校外英語檢定者，得修習本校開設之英語補救課程，成績及格者視同通過英語能力畢業門檻。</blockquote><p style="margin:0 0 10px 42px;font-size:13px;color:var(--fg-4a5868);display:flex;gap:12px;flex-wrap:wrap;align-items:center"><span>教務處・最後修正 2024-06-12</span><a href="#" class="openx" style="min-height:36px;padding:0 12px;border:1px solid var(--bd-c9d7e8);border-radius:8px;background:var(--bg-ffffff);color:var(--fg-0b4a8f);font-size:13px;font-weight:500;text-decoration:none;display:inline-flex;align-items:center;gap:4px;box-sizing:border-box">開啟原文 ↗</a></p></div></div></div></article><div style="display:flex;align-items:center;gap:2px;margin-top:-12px;padding:0 6px"><button type="button" aria-label="複製回答" title="複製" onClick="{{ onCopy }}" class="act" style="width:36px;height:36px;border-radius:8px;border:none;background:transparent;color:var(--fg-4a5868);display:flex;align-items:center;justify-content:center;cursor:pointer"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"></rect><path d="M15 5V4a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h1"></path></svg></button><button type="button" aria-label="有幫助" title="有幫助" onClick="{{ onUpT }}" class="act" style="width:36px;height:36px;border-radius:8px;border:none;background:transparent;color:var(--fg-4a5868);display:flex;align-items:center;justify-content:center;cursor:pointer"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 11v9H4v-9h3zM7 11l4-8a2 2 0 0 1 2 2v4h6a2 2 0 0 1 2 2.3l-1.2 7A2 2 0 0 1 17.8 20H7"></path></svg></button><button type="button" aria-label="沒幫助" title="沒幫助" onClick="{{ onDownT }}" class="act" style="width:36px;height:36px;border-radius:8px;border:none;background:transparent;color:var(--fg-4a5868);display:flex;align-items:center;justify-content:center;cursor:pointer"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 13V4h3v9h-3zM17 13l-4 8a2 2 0 0 1-2-2v-4H5a2 2 0 0 1-2-2.3l1.2-7A2 2 0 0 1 6.2 4H17"></path></svg></button></div></section><section id="turn-3" data-turn="2" style="display:flex;flex-direction:column;gap:20px;scroll-margin-top:40px"><div style="display:flex;justify-content:flex-end"><p style="margin:0;max-width:78%;padding:12px 18px;border-radius:16px 16px 4px 16px;background:var(--bg-0b4a8f);color:var(--fg-ffffff);font-size:16px;line-height:1.6">休學最多可以休幾年？</p></div><article style="background:var(--bg-ffffff);border:1px solid var(--bd-dce3ea);border-radius:16px 16px 16px 4px;padding:20px 18px;display:flex;flex-direction:column;gap:18px"><p style="margin:0;font-size:16px;line-height:1.85;white-space:pre-line">依學生休學退學規定第3條，休學以學期或學年為單位申請，累計以二學年為限；因服兵役而休學者，不計入休學年限。
+
+休學期滿仍無法復學的話，可以依學則第28條申請延長。</p><div style="display:flex;flex-direction:column;border-top:1px solid var(--bd-e3eaf2);padding-top:14px"><span style="font-size:13px;font-weight:700;color:var(--fg-4a5868);letter-spacing:0.08em;padding-bottom:4px">引用條文</span><button type="button" class="ref" aria-expanded="{{ ex.r1 }}" onClick="{{ tg.r1 }}" style="text-align:left;width:100%;min-height:44px;padding:8px 0;border:none;background:transparent;color:var(--fg-0f1b2d);font:inherit;font-size:15px;display:flex;align-items:center;gap:10px;flex-wrap:nowrap;cursor:pointer;box-sizing:border-box"><svg class="{{ chev.r1 }}" width="16" height="16" style="stroke:var(--fg-4a5868);flex-shrink:0" viewBox="0 0 24 24" fill="none" stroke="#4A5868" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg><span style="flex-grow:1;display:flex;align-items:baseline;gap:10px;flex-wrap:wrap"><span class="ref-title" style="color:var(--fg-0b4a8f);font-weight:500">學生休學退學規定　第3條</span></span></button><div class="{{ exw.r1 }}"><div style="overflow:hidden;min-height:0"><blockquote style="margin:0 0 6px 26px;padding:2px 0 2px 16px;border-left:2px solid var(--bd-c9d7e8);font-family:'Noto Serif TC',serif;font-size:15px;line-height:2;color:var(--fg-1e2b3c)">學生因病或其他事故經核准休學者，以一學期或一學年為單位，累計以二學年為限。因服兵役而休學者，其服役期間不計入休學年限。</blockquote><p style="margin:0 0 10px 42px;font-size:13px;color:var(--fg-4a5868);display:flex;gap:12px;flex-wrap:wrap;align-items:center"><span>教務處・最後修正 2024-06-12</span><a href="#" class="openx" style="min-height:36px;padding:0 12px;border:1px solid var(--bd-c9d7e8);border-radius:8px;background:var(--bg-ffffff);color:var(--fg-0b4a8f);font-size:13px;font-weight:500;text-decoration:none;display:inline-flex;align-items:center;gap:4px;box-sizing:border-box">開啟原文 ↗</a></p></div></div><button type="button" class="ref" aria-expanded="{{ ex.r2 }}" onClick="{{ tg.r2 }}" style="text-align:left;width:100%;min-height:44px;padding:8px 0;border:none;border-top:1px solid var(--bd-eef2f6);background:transparent;color:var(--fg-0f1b2d);font:inherit;font-size:15px;display:flex;align-items:center;gap:10px;flex-wrap:nowrap;cursor:pointer;box-sizing:border-box"><svg class="{{ chev.r2 }}" width="16" height="16" style="stroke:var(--fg-4a5868);flex-shrink:0" viewBox="0 0 24 24" fill="none" stroke="#4A5868" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg><span style="flex-grow:1;display:flex;align-items:baseline;gap:10px;flex-wrap:wrap"><span class="ref-title" style="color:var(--fg-0b4a8f);font-weight:500">國立臺北科技大學學則　第28條</span><span style="font-size:13px;padding:1px 8px;border-radius:6px;background:var(--bg-fff1db);color:var(--fg-8a4b00)">適用 113學年度起入學</span><span style="font-size:13px;color:var(--fg-4a5868)">第二篇 大學部</span></span></button><div class="{{ exw.r2 }}"><div style="overflow:hidden;min-height:0"><blockquote style="margin:0 0 6px 26px;padding:2px 0 2px 16px;border-left:2px solid var(--bd-c9d7e8);font-family:'Noto Serif TC',serif;font-size:15px;line-height:2;color:var(--fg-1e2b3c)">休學期滿未能復學者，得檢具證明文件申請延長休學，以一學期為限。</blockquote><p style="margin:0 0 10px 42px;font-size:13px;color:var(--fg-4a5868);display:flex;gap:12px;flex-wrap:wrap;align-items:center"><span>教務處・最後修正 2024-06-12</span><a href="#" class="openx" style="min-height:36px;padding:0 12px;border:1px solid var(--bd-c9d7e8);border-radius:8px;background:var(--bg-ffffff);color:var(--fg-0b4a8f);font-size:13px;font-weight:500;text-decoration:none;display:inline-flex;align-items:center;gap:4px;box-sizing:border-box">開啟原文 ↗</a></p></div></div></div><div style="display:flex;flex-direction:column;border-top:1px dashed var(--bd-b8c6d6);border-radius:0 0 15px 3px;background:var(--bg-f9fbfd);overflow:hidden;margin:0 -18px -20px"><button type="button" aria-expanded="{{ ex.oth }}" onClick="{{ tg.oth }}" style="width:100%;text-align:left;min-height:44px;padding:12px 18px;border:none;background:transparent;color:var(--fg-0f1b2d);font:inherit;display:flex;align-items:center;gap:10px;cursor:pointer;flex-wrap:wrap"><svg class="{{ chev.oth }}" width="16" height="16" style="stroke:var(--fg-4a5868);flex-shrink:0" viewBox="0 0 24 24" fill="none" stroke="#4A5868" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg><span style="font-weight:500;font-size:15px;flex-grow:1">其他相關條文</span><span style="font-size:13px;color:var(--fg-4a5868)">3 條</span></button><div class="{{ exw.oth }}"><div style="overflow:hidden;min-height:0"><div style="padding:2px 18px 8px;border-top:1px dashed var(--bd-d3dce6)"><button type="button" class="ref" aria-expanded="{{ ex.o1 }}" onClick="{{ tg.o1 }}" style="text-align:left;width:100%;min-height:44px;padding:8px 0;border:none;background:transparent;color:var(--fg-0f1b2d);font:inherit;font-size:15px;display:flex;align-items:center;gap:10px;flex-wrap:nowrap;cursor:pointer;box-sizing:border-box"><svg class="{{ chev.o1 }}" width="16" height="16" style="stroke:var(--fg-4a5868);flex-shrink:0" viewBox="0 0 24 24" fill="none" stroke="#4A5868" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg><span style="flex-grow:1;display:flex;align-items:baseline;gap:10px;flex-wrap:wrap"><span class="ref-title" style="color:var(--fg-0b4a8f);font-weight:500">國立臺北科技大學學則　第27條</span><span style="font-size:13px;color:var(--fg-4a5868)">第二篇 大學部</span></span></button><div class="{{ exw.o1 }}"><div style="overflow:hidden;min-height:0"><blockquote style="margin:0 0 6px 26px;padding:2px 0 2px 16px;border-left:2px solid var(--bd-c9d7e8);font-family:'Noto Serif TC',serif;font-size:15px;line-height:2;color:var(--fg-1e2b3c)">休學期間不得參加本校各項考試，亦不得請領獎助學金。</blockquote><p style="margin:0 0 10px 42px;font-size:13px;color:var(--fg-4a5868);display:flex;gap:12px;flex-wrap:wrap;align-items:center"><span>教務處・最後修正 2024-06-12</span><a href="#" class="openx" style="min-height:36px;padding:0 12px;border:1px solid var(--bd-c9d7e8);border-radius:8px;background:var(--bg-ffffff);color:var(--fg-0b4a8f);font-size:13px;font-weight:500;text-decoration:none;display:inline-flex;align-items:center;gap:4px;box-sizing:border-box">開啟原文 ↗</a></p></div></div><button type="button" class="ref" aria-expanded="{{ ex.o2 }}" onClick="{{ tg.o2 }}" style="text-align:left;width:100%;min-height:44px;padding:8px 0;border:none;border-top:1px solid var(--bd-eef2f6);background:transparent;color:var(--fg-0f1b2d);font:inherit;font-size:15px;display:flex;align-items:center;gap:10px;flex-wrap:nowrap;cursor:pointer;box-sizing:border-box"><svg class="{{ chev.o2 }}" width="16" height="16" style="stroke:var(--fg-4a5868);flex-shrink:0" viewBox="0 0 24 24" fill="none" stroke="#4A5868" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg><span style="flex-grow:1;display:flex;align-items:baseline;gap:10px;flex-wrap:wrap"><span class="ref-title" style="color:var(--fg-0b4a8f);font-weight:500">學生休學退學規定　第5條</span></span></button><div class="{{ exw.o2 }}"><div style="overflow:hidden;min-height:0"><blockquote style="margin:0 0 6px 26px;padding:2px 0 2px 16px;border-left:2px solid var(--bd-c9d7e8);font-family:'Noto Serif TC',serif;font-size:15px;line-height:2;color:var(--fg-1e2b3c)">學生申請休學，應於註冊日前一週提出，逾期者自次學期起算。</blockquote><p style="margin:0 0 10px 42px;font-size:13px;color:var(--fg-4a5868);display:flex;gap:12px;flex-wrap:wrap;align-items:center"><span>教務處・最後修正 2024-06-12</span><a href="#" class="openx" style="min-height:36px;padding:0 12px;border:1px solid var(--bd-c9d7e8);border-radius:8px;background:var(--bg-ffffff);color:var(--fg-0b4a8f);font-size:13px;font-weight:500;text-decoration:none;display:inline-flex;align-items:center;gap:4px;box-sizing:border-box">開啟原文 ↗</a></p></div></div><button type="button" class="ref" aria-expanded="{{ ex.o3 }}" onClick="{{ tg.o3 }}" style="text-align:left;width:100%;min-height:44px;padding:8px 0;border:none;border-top:1px solid var(--bd-eef2f6);background:transparent;color:var(--fg-0f1b2d);font:inherit;font-size:15px;display:flex;align-items:center;gap:10px;flex-wrap:nowrap;cursor:pointer;box-sizing:border-box"><svg class="{{ chev.o3 }}" width="16" height="16" style="stroke:var(--fg-4a5868);flex-shrink:0" viewBox="0 0 24 24" fill="none" stroke="#4A5868" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg><span style="flex-grow:1;display:flex;align-items:baseline;gap:10px;flex-wrap:wrap"><span class="ref-title" style="color:var(--fg-0b4a8f);font-weight:500">國立臺北科技大學學則　第31條</span><span style="font-size:13px;color:var(--fg-4a5868)">第二篇 大學部</span></span></button><div class="{{ exw.o3 }}"><div style="overflow:hidden;min-height:0"><blockquote style="margin:0 0 6px 26px;padding:2px 0 2px 16px;border-left:2px solid var(--bd-c9d7e8);font-family:'Noto Serif TC',serif;font-size:15px;line-height:2;color:var(--fg-1e2b3c)">休學期滿，應於開學前辦理復學手續；未依限復學者，以自動退學論。</blockquote><p style="margin:0 0 10px 42px;font-size:13px;color:var(--fg-4a5868);display:flex;gap:12px;flex-wrap:wrap;align-items:center"><span>教務處・最後修正 2024-06-12</span><a href="#" class="openx" style="min-height:36px;padding:0 12px;border:1px solid var(--bd-c9d7e8);border-radius:8px;background:var(--bg-ffffff);color:var(--fg-0b4a8f);font-size:13px;font-weight:500;text-decoration:none;display:inline-flex;align-items:center;gap:4px;box-sizing:border-box">開啟原文 ↗</a></p></div></div></div></div></div></div></article><div style="display:flex;flex-direction:column;gap:8px;margin-top:-12px;padding:0 6px"><div style="display:flex;align-items:center;gap:2px"><button type="button" aria-label="複製回答" title="複製" onClick="{{ onCopy }}" class="act" style="width:36px;height:36px;border-radius:8px;border:none;background:transparent;color:var(--fg-4a5868);display:flex;align-items:center;justify-content:center;cursor:pointer"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"></rect><path d="M15 5V4a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h1"></path></svg></button><button type="button" aria-label="有幫助" title="有幫助" onClick="{{ onUp }}" class="act" style="width:36px;height:36px;border-radius:8px;border:none;background:transparent;color:var(--fg-4a5868);display:flex;align-items:center;justify-content:center;cursor:pointer"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 11v9H4v-9h3zM7 11l4-8a2 2 0 0 1 2 2v4h6a2 2 0 0 1 2 2.3l-1.2 7A2 2 0 0 1 17.8 20H7"></path></svg></button><button type="button" aria-label="沒幫助" title="沒幫助" aria-pressed="{{ fbDownP }}" onClick="{{ onDown }}" class="act" style="width:36px;height:36px;border-radius:8px;border:none;background:transparent;color:var(--fg-4a5868);display:flex;align-items:center;justify-content:center;cursor:pointer"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 13V4h3v9h-3zM17 13l-4 8a2 2 0 0 1-2-2v-4H5a2 2 0 0 1-2-2.3l1.2-7A2 2 0 0 1 6.2 4H17"></path></svg></button></div><div class="{{ fbW }}"><div style="overflow:hidden;min-height:0"><form onSubmit="{{ onFbSubmit }}" style="display:flex;flex-direction:column;gap:10px;background:var(--bg-eef2f6);border-radius:12px;padding:14px"><fieldset style="border:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:8px"><legend style="padding:0;margin-bottom:8px;font-size:13px;color:var(--fg-4a5868)">哪裡有問題？（選填）</legend><button type="button" class="{{ chipC.c0 }}" aria-pressed="{{ chipP.c0 }}" onClick="{{ chipH.c0 }}">回答內容錯誤</button><button type="button" class="{{ chipC.c1 }}" aria-pressed="{{ chipP.c1 }}" onClick="{{ chipH.c1 }}">引用的條文不對</button><button type="button" class="{{ chipC.c2 }}" aria-pressed="{{ chipP.c2 }}" onClick="{{ chipH.c2 }}">校規沒規定卻硬回答</button><button type="button" class="{{ chipC.c3 }}" aria-pressed="{{ chipP.c3 }}" onClick="{{ chipH.c3 }}">其他</button></fieldset><label for="fb-c" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">補充說明（選填）</label><textarea id="fb-c" rows="2" maxlength="500" placeholder="補充說明（選填），例如正確的條文或你期待的答案" style="resize:none;border:1px solid var(--bd-c9d7e8);border-radius:8px;background:var(--bg-ffffff);font:inherit;font-size:14px;padding:8px 10px;outline:none;color:var(--fg-0f1b2d)"></textarea><button type="submit" style="align-self:flex-end;height:44px;padding:0 18px;border-radius:10px;border:none;background:var(--bg-0b4a8f);color:var(--fg-ffffff);font:inherit;font-size:15px;font-weight:700;cursor:pointer">送出回饋</button></form></div></div></div></section></sc-if><sc-if value="{{ showEmpty }}" hint-placeholder-val="{{ false }}"><div class="hero" style="display:flex;flex-direction:column;align-items:center;gap:14px;padding-top:32px;text-align:center"><svg width="52" height="52" viewBox="0 0 40 40" aria-hidden="true"><path d="M5 20a15 15 0 0 1 30 0" fill="none" stroke="#0B4A8F" style="stroke:var(--fg-0b4a8f)" stroke-width="4" stroke-linecap="round"></path><path d="M35 20a15 15 0 0 1-30 0" fill="none" stroke="#17784A" style="stroke:var(--fg-17784a)" stroke-width="4" stroke-dasharray="4.5 3"></path><circle cx="20" cy="20" r="5.5" fill="none" stroke="#0B4A8F" style="stroke:var(--fg-0b4a8f)" stroke-width="2.5"></circle></svg><h1 style="margin:0;font-family:'Noto Serif TC',serif;font-size:28px;letter-spacing:0.06em">北科校規問答</h1><p style="margin:0;max-width:520px;font-size:16px;line-height:1.9;color:var(--fg-1e2b3c)">用日常說法問就可以。只依據已收錄的北科校規回答，每個回答都附原文出處。</p><div style="display:flex;flex-direction:column;align-items:center;gap:10px;margin-top:10px"><span style="font-size:13px;font-weight:700;color:var(--fg-4a5868);letter-spacing:0.08em">試試看</span><div style="display:flex;gap:10px;flex-wrap:wrap;justify-content:center"><button type="button" class="pill" onClick="{{ onNoop }}" style="min-height:44px;padding:0 18px;border-radius:999px;border:1px solid var(--bd-c9d7e8);background:var(--bg-ffffff);color:var(--fg-0f1b2d);font:inherit;font-size:15px;cursor:pointer">學生最多可以休學幾年？</button><button type="button" class="pill" onClick="{{ onNoop }}" style="min-height:44px;padding:0 18px;border-radius:999px;border:1px solid var(--bd-c9d7e8);background:var(--bg-ffffff);color:var(--fg-0f1b2d);font:inherit;font-size:15px;cursor:pointer">如果我想同時念兩個專業，可以申請雙主修嗎？</button><button type="button" class="pill" onClick="{{ onNoop }}" style="min-height:44px;padding:0 18px;border-radius:999px;border:1px solid var(--bd-c9d7e8);background:var(--bg-ffffff);color:var(--fg-0f1b2d);font:inherit;font-size:15px;cursor:pointer">學生補發學生證需要繳交多少費用？</button></div></div></div></sc-if></main></div><div style="position:absolute;left:0;right:0;bottom:0;pointer-events:none;background:linear-gradient(to top,var(--bg-f6f8fa) 62%,var(--bg-rgba-246-248-250-0));padding:28px 0 10px"><div style="max-width:880px;margin:0 auto;padding:0 12px;box-sizing:border-box;display:flex;flex-direction:column;gap:8px;pointer-events:auto"><div class="{{ wrapCls }}"><form class="{{ flipA }}" onSubmit="{{ onSubmit }}" style="background:var(--bg-ffffff);border:1px solid var(--bd-c9d7e8);border-radius:28px;padding:6px 6px 6px 8px;display:flex;align-items:flex-end;gap:4px;"><label for="q-mvp" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">輸入你的校規問題</label><textarea id="q-mvp" rows="1" ref="{{ setTa }}" onInput="{{ onDraft }}" placeholder="新問題請寫完整，我不會記得上一題" style="flex:1 1 auto;min-width:0;max-height:200px;overflow-y:auto;border:none;outline:none;resize:none;font:inherit;font-size:16px;line-height:1.5;padding:10px 12px;color:var(--fg-0f1b2d);background:transparent;box-sizing:border-box"></textarea><button type="submit" aria-label="送出" class="{{ sendCls }}" style="width:44px;height:44px;flex-shrink:0;border-radius:999px;border:none;background:var(--bg-dce3ea);color:var(--fg-4a5868);display:flex;align-items:center;justify-content:center;cursor:pointer"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"></path></svg></button></form><div class="{{ flipB }}"><button type="button" class="{{ prevCls2 }}" aria-label="上一題" onClick="{{ onPrev }}"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 15l6-6 6 6"></path></svg></button><button type="button" class="flab" aria-label="展開題目清單" onClick="{{ onSheet }}">{{ pos }}<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 15l6-6 6 6"></path></svg></button><button type="button" class="{{ nextCls2 }}" aria-label="下一題" onClick="{{ onNext }}"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"></path></svg></button></div></div><p style="margin:0;text-align:center;font-size:12px;color:var(--fg-4a5868)">回答由 AI 產生，僅供參考，請以原文條文為準。</p></div></div><div class="{{ toastCls }}" role="status" aria-live="polite" style="position:absolute;left:50%;bottom:128px;padding:10px 16px;border-radius:999px;background:var(--bg-0f1b2d);color:var(--fg-ffffff);font-size:14px;white-space:nowrap;box-shadow:0 6px 20px var(--sh-rgba-15-27-45-0-20);pointer-events:none">{{ toastText }}</div><div class="{{ undoCls }}" role="status" aria-live="polite" style="position:absolute;left:50%;bottom:128px;display:flex;align-items:center;gap:4px;padding:4px 4px 4px 18px;border-radius:999px;background:var(--bg-0f1b2d);color:var(--fg-ffffff);font-size:14px;white-space:nowrap;box-shadow:0 6px 20px var(--sh-rgba-15-27-45-0-20)">已清除紀錄<button type="button" onClick="{{ onUndo }}" style="min-height:36px;padding:0 14px;border:none;border-radius:999px;background:transparent;color:#8DB9F2;font:inherit;font-size:14px;font-weight:700;cursor:pointer">復原</button></div><button type="button" class="{{ scrimCls }}" aria-label="關閉題目清單" onClick="{{ onSheetClose }}"></button><div class="{{ sheetCls }}" role="dialog" aria-label="跳到哪一題"><span aria-hidden="true" style="align-self:center;width:36px;height:4px;border-radius:999px;background:var(--bg-c9d7e8);margin-bottom:6px"></span><p style="margin:0 0 4px 4px;font-size:13px;font-weight:700;color:var(--fg-4a5868);letter-spacing:0.06em">跳到哪一題</p><sc-for list="{{ turns }}" as="t" hint-placeholder-count="3"><button type="button" class="{{ t.itemCls }}" onClick="{{ t.go }}"><span class="nn">{{ t.n }}</span><span class="nq">{{ t.q }}</span></button></sc-for></div></div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"dark":{"editor":"boolean","default":false},"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  showToast(text) {
+    clearTimeout(this.toastT);
+    this.setState({ toastText: text, toastOn: true });
+    this.toastT = setTimeout(() => this.setState({ toastOn: false }), 1800);
+  }
+  poke() {
+    clearTimeout(this.railT);
+    if (!(this.state && this.state.railOn === false)) { /* already on */ } else { this.setState({ railOn: true }); }
+    this.railT = setTimeout(() => this.setState({ railOn: false }), 1800);
+  }
+  jump(i) {
+    const el = this.scroller;
+    const nodes = el ? el.querySelectorAll('[data-turn]') : [];
+    if (!nodes[i]) return;
+    this.jumpUntil = Date.now() + 700;
+    el.scrollTo({ top: Math.max(0, nodes[i].offsetTop - 16), behavior: 'smooth' });
+    this.setState({ active: i, navOpen: false, sheetOpen: false, navMode: i < nodes.length - 1 });
+    this.poke();
+  }
+  componentWillUnmount() { clearTimeout(this.toastT); clearTimeout(this.railT); }
+  fitTa() {
+    const el = this.ta;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = Math.min(el.scrollHeight, 200) + 'px';
+  }
+  componentDidUpdate() { this.fitTa(); }
+  componentDidMount() {
+    if (this.scroller) { this.scroller.scrollTop = this.scroller.scrollHeight; }
+    this.railT = setTimeout(() => this.setState({ railOn: false }), 2200);
+  }
+  renderVals() {
+    const spin = (this.state && this.state.spin != null) ? this.state.spin : (this.props.dark ? 1 : 0);
+    const dk = spin % 2 === 1;
+    const phase = (this.state && this.state.phase) || 'chat';
+    const ids = ['r1', 'r2', 'o1', 'o2', 'o3', 'oth', 'p1a', 'p1b', 'p2a'];
+    const st = this.state || {};
+    const open = st.open || { p1a: true };
+    const map = (f) => { const o = {}; ids.forEach((id) => { o[id] = f(id); }); return o; };
+    const cs = ["c0", "c1", "c2", "c3"];
+    const cmap = (f) => { const o = {}; cs.forEach((c, i) => { o[c] = f(i); }); return o; };
+    const sel = st.reason == null ? -1 : st.reason;
+    const qs = ["輔系跟雙主修差在哪？", "英文畢業門檻沒過還能畢業嗎？", "休學最多可以休幾年？"].slice();
+    const active = (st.active != null) ? st.active : qs.length - 1;
+    return {
+      themeCls: (dk ? 'th dk' : 'th') + ((this.state && this.state.fading) ? ' tt' : '') + (phase === 'falling' ? ' falling' : '') + (phase === 'cleared' ? ' cleared' : '') + (phase === 'restored' ? ' restored' : ''),
+      showChat: phase !== 'cleared', showEmpty: phase === 'cleared',
+      undoCls: (this.state && this.state.undoOn) ? 'toast on' : 'toast',
+      onUndo: () => { clearTimeout(this.undoT); this.setState({ phase: 'restored', undoOn: false }); },
+      onClear: () => {
+        if (phase === 'falling' || phase === 'cleared') return;
+        const finish = () => {
+          clearTimeout(this.safeT);
+          this.setState({ phase: 'cleared', undoOn: true }, () => { if (this.scroller) this.scroller.scrollTop = 0; });
+          clearTimeout(this.undoT); this.undoT = setTimeout(() => this.setState({ undoOn: false }), 5000);
+        };
+        const reduce = typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        const sc = this.scroller;
+        if (reduce || !sc) { finish(); return; }
+        const box = sc.getBoundingClientRect();
+        const items = Array.prototype.slice.call(sc.querySelectorAll('main section > *'));
+        const vis = items.filter((el) => { const r = el.getBoundingClientRect(); return r.bottom > box.top && r.top < box.bottom; });
+        items.forEach((el) => { if (vis.indexOf(el) === -1) { el.style.animation = 'none'; el.style.opacity = '0'; } });
+        vis.reverse().forEach((el, k) => { el.style.animationDelay = (k * 0.07) + 's'; el.style.setProperty('--rot', (k % 2 ? -5 : 7) + 'deg'); });
+        const last = vis[vis.length - 1];
+        this.setState({ phase: 'falling' });
+        if (!last) { finish(); return; }
+        let done = false;
+        const go = () => { if (done) return; done = true; clearTimeout(this.safeT); this.safeT = setTimeout(finish, 120); };
+        last.addEventListener('animationend', go, { once: true });
+        clearTimeout(this.safeT); this.safeT = setTimeout(go, 3000);
+      }, dark: dk, light: !dk, onTheme: (e) => {
+        const next = spin + 1;
+        const doc = typeof document !== 'undefined' ? document : null;
+        const reduce = typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        if (!doc || !doc.startViewTransition || reduce || !e || !e.currentTarget) {
+          clearTimeout(this.fadeT); this.setState({ spin: next, fading: true }); this.fadeT = setTimeout(() => this.setState({ fading: false }), 700); return;
+        }
+        const b = e.currentTarget.getBoundingClientRect();
+        const x = b.left + b.width / 2, y = b.top + b.height / 2;
+        const r = Math.hypot(Math.max(x, window.innerWidth - x), Math.max(y, window.innerHeight - y));
+        const vt = doc.startViewTransition(() => new Promise((res) => this.setState({ spin: next }, res)));
+        vt.ready.then(() => {
+          doc.documentElement.animate({ clipPath: ['circle(0px at ' + x + 'px ' + y + 'px)', 'circle(' + r + 'px at ' + x + 'px ' + y + 'px)'] }, { duration: 700, easing: 'cubic-bezier(0.65,0,0.35,1)', pseudoElement: '::view-transition-new(root)' });
+        }).catch(() => {});
+      }, wheelDeg: -90 * spin,
+      railCls: st.railOn === false ? 'rail off' : 'rail',
+      toastCls: st.toastOn ? 'toast on' : 'toast',
+      toastText: st.toastText || '',
+      ex: map((id) => !!open[id]),
+      exw: map((id) => open[id] ? 'xw on' : 'xw'),
+      chev: map((id) => open[id] ? 'chev on' : 'chev'),
+      lbl: map((id) => id === 'oth' ? '' : (open[id] ? '收起' : '看原文')),
+      tg: map((id) => () => this.setState({ open: Object.assign({}, open, { [id]: !open[id] }) })),
+      onCopy: () => this.showToast('已複製回答'),
+      onUp: () => this.showToast('感謝回饋'),
+      onDown: () => this.setState({ fb: !st.fb }),
+      onFbSubmit: (e) => { e.preventDefault(); this.setState({ fb: false, reason: null }); this.showToast('感謝回饋，我們會參考改進'); },
+      fbDownP: !!st.fb,
+      fbW: st.fb ? 'xw on' : 'xw',
+      chipC: cmap((i) => i === sel ? 'chip on' : 'chip'),
+      chipP: cmap((i) => i === sel),
+      chipH: cmap((i) => () => this.setState({ reason: sel === i ? null : i })),
+      setTa: (el) => { this.ta = el; },
+      onDraft: (e) => {
+        this.ta = e.target;
+        this.fitTa();
+        const has = e.target.value.length > 0;
+        if (has !== !!st.hasDraft) this.setState({ hasDraft: has });
+      },
+      sendCls: st.hasDraft ? 'send ready' : 'send',
+      onSubmit: (e) => {
+        e.preventDefault();
+        const v = this.ta ? this.ta.value.trim() : '';
+        this.showToast(v ? '原型畫面，不會真的送出' : '請先輸入問題');
+      },
+      onPick: () => this.showToast('原型畫面，不會真的送出'),
+      onUpT: () => this.showToast('感謝回饋'),
+      onDownT: () => this.showToast('感謝回饋，我們會參考改進'),
+      setScroller: (el) => { this.scroller = el; },
+      onScroll: (e) => {
+        const el = e.currentTarget;
+        this.poke();
+        const top = el.scrollTop;
+        const dy = this.lastTop == null ? 0 : top - this.lastTop;
+        this.lastTop = top;
+        if (Date.now() < (this.jumpUntil || 0)) return;
+
+        const nodes = el.querySelectorAll('[data-turn]');
+        let a = 0;
+        nodes.forEach((n, i) => { if (n.offsetTop - el.scrollTop <= el.clientHeight * 0.35) a = i; });
+        if (el.scrollTop + el.clientHeight >= el.scrollHeight - 4) a = nodes.length - 1;
+        const nm = nodes.length > 1 && a < nodes.length - 1;
+        if (a !== active || nm !== !!st.navMode) this.setState({ active: a, navMode: nm });
+      },
+      turns: qs.map((q, i) => ({ q: q, n: i + 1, href: '#turn-' + (i + 1), label: '第 ' + (i + 1) + ' 題：' + q, active: i === active, idle: i !== active, itemCls: i === active ? 'nitem on' : 'nitem', go: () => this.jump(i) })),
+      flipA: st.navMode ? 'fA composer back' : 'fA composer',
+      flipB: st.navMode ? 'fB front' : 'fB',
+      prevCls2: active <= 0 ? 'fbtn dis' : 'fbtn',
+      nextCls2: active >= qs.length - 1 ? 'fbtn dis' : 'fbtn',
+      wrapCls: 'fwrap',
+      onSheet: () => this.setState({ sheetOpen: !st.sheetOpen }),
+      onSheetClose: () => this.setState({ sheetOpen: false }),
+      sheetCls: st.sheetOpen ? 'bsheet on' : 'bsheet',
+      scrimCls: st.sheetOpen ? 'bscrim on' : 'bscrim',
+      pos: '第 ' + (active + 1) + ' / ' + qs.length + ' 題',
+      pillCls: (st.railOn === false && !st.navOpen) ? 'npill off' : 'npill',
+      prevCls: active <= 0 ? 'nbtn dis' : 'nbtn',
+      nextCls: active >= qs.length - 1 ? 'nbtn dis' : 'nbtn',
+      onPrev: () => { if (active > 0) this.jump(active - 1); },
+      onNext: () => { if (active < qs.length - 1) this.jump(active + 1); },
+      onToggleNav: () => { this.setState({ navOpen: !st.navOpen }); this.poke(); },
+      onCloseNav: () => this.setState({ navOpen: false }),
+      navPanelCls: st.navOpen ? 'npanel on' : 'npanel',
+      navScrimCls: st.navOpen ? 'nscrim on' : 'nscrim',
+      chevCls: st.navOpen ? 'nchev on' : 'nchev',
+      onNoop: () => this.showToast('原型畫面，這個按鈕還沒接上'),
+      onRetry: () => this.showToast('原型畫面，不會真的重試')
+    };
+  }
+}
+</script>
+</body>
+</html>

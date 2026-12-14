@@ -55,6 +55,21 @@ def test_prompt_tells_llm_not_to_write_numbers_in_answer(retrieval: RetrievalRes
     assert "不要寫 [1] 這類編號" in prompt
 
 
+def test_prompt_says_marker_number_is_not_article_number(retrieval: RetrievalResult):
+    # 8B 會把 [2]、[4] 寫成「學則第2條及第4條」；要明講編號只是順序，條號照標題抄
+    prompt = build_prompt(retrieval.query, retrieval.hits)
+    assert "編號只是資料順序，不是條號" in prompt
+    assert "照抄" in prompt
+
+
+def test_article_example_does_not_reuse_marker_number(retrieval: RetrievalResult):
+    # 舊例子「依學則第1條」的 1 和編號 [1] 一樣，等於示範把編號當條號
+    prompt = build_prompt(retrieval.query, retrieval.hits)
+    assert "依學則第1條" not in prompt
+    assert "[3] ○○辦法 第五條" in prompt
+    assert "依○○辦法第五條" in prompt
+
+
 def test_prompt_includes_chapter_when_present(retrieval: RetrievalResult):
     # 不同學制的篇有幾乎相同的條文，要靠篇章名讓 LLM 分辨適用哪個學制
     with_chapter, without_chapter = retrieval.hits
@@ -92,3 +107,15 @@ def test_appendix_rule_without_standard_is_not_refusal(retrieval: RetrievalResul
     prompt = build_prompt(retrieval.query, retrieval.hits)
     assert "條文沒寫標準" in prompt
     assert "不算拒答" in prompt
+
+
+def test_prompt_names_the_askers_programs(retrieval: RetrievalResult):
+    # 一條條文常同時寫好幾個學制，篩條文分不開，要讓模型知道是誰在問
+    prompt = build_prompt(retrieval.query, retrieval.hits, programs=["研究所", "碩士在職專班"])
+    assert "## 提問者的學制\n研究所、碩士在職專班\n" in prompt
+    assert "其他學制的部分不要寫進 answer" in prompt
+
+
+def test_prompt_has_no_program_section_by_default(retrieval: RetrievalResult):
+    # answer() 不篩學制，prompt 要和以前一樣，④ 的端到端比較才不受影響
+    assert "提問者的學制" not in build_prompt(retrieval.query, retrieval.hits)

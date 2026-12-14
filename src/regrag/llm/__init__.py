@@ -1,12 +1,72 @@
-"""③ 生成。對外只提供 answer。"""
+"""③ 生成。對外提供 answer；網頁要分段顯示時用 answer_steps。"""
 
 import time
+from collections.abc import Iterator
 
 from regrag import retrieval
 from regrag.llm import backends
 from regrag.llm.backends import Backend
 from regrag.llm.generate import generate
-from regrag.schemas import Answer
+from regrag.llm.programs import (
+    Clarification,
+    ProgramChoice,
+    add_borrowed,
+    borrows,
+    keep_programs,
+    ordered,
+    plan_for,
+)
+from regrag.schemas import Answer, RetrievalResult
+
+Step = RetrievalResult | Answer | Clarification
+
+# 照學制篩選時先多抓這麼多條再篩，篩完才夠 k 條
+PROGRAM_POOL_K = 50
+
+
+def answer_steps(
+    query: str,
+    k: int = 5,
+    backend: Backend = "ollama",
+    *,
+    program: ProgramChoice | None = None,
+    clarify: bool = False,
+    default_program: ProgramChoice | None = None,
+) -> Iterator[Step]:
+    """和 answer() 同一套流程，但分兩步交出：先 RetrievalResult，再 Answer 或 Clarification。
+
+    網頁用它在 LLM 生成時先顯示檢索結果。latency_ms 從第一次取值時開始算，
+    所以 Answer.latency_ms 仍然是 answer() 端到端的意義（含 search）。
+    參數或 client 有問題時，第一次取值就丟例外，不會先做檢索。
+
+    program：使用者為這題選的學制；「全部」照原樣回答。
+    default_program：使用者記住的學制，問題裡沒寫學制時用它。
+    clarify：問題的說法模糊（例如「研究生」）又對不上 default_program 時，交出
+    Clarification（不呼叫 LLM）。預設 False，answer() 的行為和以前一樣。
+    篩學制時只留該學制和不分學制的條文，優先順序見 programs.plan_for。
+    研究所、碩專另外補上學則寫「比照」大學部的條文。
+    """
+    started_at = time.perf_counter()
+    if k < 1:
+        raise ValueError(f"k 必須 >= 1，收到 {k}")
+    client = backends.make_client(backend)
+    plan = plan_for(query, program, clarify, default_program)
+    if plan.filter is None:
+        result = retrieval.search(plan.search_query, k=k)
+    else:
+        pool = retrieval.search(plan.search_query, k=max(k, PROGRAM_POOL_K))
+        if borrows(plan.filter):
+            same = plan.search_query == query
+            plain = pool if same else retrieval.search(query, k=max(k, PROGRAM_POOL_K))
+            result = add_borrowed(pool, plain, plan.filter, k)
+        else:
+            result = keep_programs(pool, plan.filter, k)
+    yield result
+    if plan.ask is not None:
+        yield Clarification(tuple(ordered(plan.ask)))
+    else:
+        programs = ordered(plan.filter or frozenset())
+        yield generate(result, client, started_at, programs=programs)
 
 
 def answer(query: str, k: int = 5, backend: Backend = "ollama") -> Answer:
@@ -14,9 +74,7 @@ def answer(query: str, k: int = 5, backend: Backend = "ollama") -> Answer:
 
     先檢查參數、建 client 再檢索：k 不合法、缺 key、backend 打錯這類錯誤要在檢索前就丟出來。
     """
-    started_at = time.perf_counter()
-    if k < 1:
-        raise ValueError(f"k 必須 >= 1，收到 {k}")
-    client = backends.make_client(backend)
-    result = retrieval.search(query, k=k)
-    return generate(result, client, started_at)
+    *_, last = answer_steps(query, k=k, backend=backend)
+    if not isinstance(last, Answer):  # answer_steps 的最後一步一定是 Answer
+        raise TypeError(f"answer_steps 最後一步應為 Answer，收到 {type(last).__name__}")
+    return last

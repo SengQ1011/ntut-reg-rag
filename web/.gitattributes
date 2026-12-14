@@ -1,0 +1,2 @@
+# Prettier 要求 LF；Windows 的 autocrlf 會轉成 CRLF 讓 format:check 失敗
+* text=auto eol=lf

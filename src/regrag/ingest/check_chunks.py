@@ -12,8 +12,9 @@ from collections.abc import Callable
 from pathlib import Path
 
 from regrag.ingest import load_chunks
-from regrag.ingest.build import V0_DOC_IDS, load_latest_main_snapshots
+from regrag.ingest.build import V0_DOC_IDS
 from regrag.ingest.chunker import chunk_text, format_article_key
+from regrag.ingest.manifest import load_latest_main_snapshots
 from regrag.ingest.parse_pdf import ParsedDocument, parse_pdf
 from regrag.schemas import Chunk
 

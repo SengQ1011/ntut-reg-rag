@@ -77,6 +77,22 @@ class Hit(_Contract):
     chunk: Chunk
 
 
+class QueryTerm(_Contract):
+    """② 實際拿去算 BM25 分數的一個查詢詞（網頁除錯模式用）。
+
+    照實回傳，不過濾也不美化：「學最」這種 bigram 也有參與計分。要不要淡化顯示由前端決定。
+    """
+
+    term: str  # normalize 後的詞（全形轉半形、轉小寫）
+    # query：原始查詢斷詞就有；synonym：只出現在口語擴展補上的那段
+    source: Literal["query", "synonym"]
+    # char：漢字單字；bigram：相鄰兩漢字；lexicon：校務詞庫的詞（三字以上）；ascii：英數
+    kind: Literal["char", "bigram", "lexicon", "ascii"]
+    count: int  # 這個詞在查詢斷詞結果裡出現幾次（BM25 每次都算）
+    df: int  # 命中幾條條文；0 代表索引裡沒有，對分數沒貢獻
+    idf: float  # 和 BM25 計分用同一個 idf()
+
+
 class RetrievalResult(_Contract):
     """② search() 的回傳值。"""
 
@@ -84,6 +100,9 @@ class RetrievalResult(_Contract):
     # MVP 只有 bm25。baseline、調參變體的名稱記在 ④ 的 run 檔，不在這裡。
     retriever: Literal["bm25", "dense", "hybrid"]
     hits: list[Hit]  # 依 rank 由小到大排序，最多 k 筆
+    # 查詢斷詞結果：照第一次出現的順序、去重（重複次數記在 count）。
+    # 舊的 RetrievalResult（例如舊 request log）沒有這個欄位，讀回來是空 list。
+    query_terms: list[QueryTerm] = Field(default_factory=list)
     # 只量 search() 本身：從函式被呼叫到回傳，單位毫秒。
     # 若第一次呼叫時才載入索引，載入時間也算在內（所以第一筆會特別慢）。
     # 用途：Answer.latency_ms − 這個值 ≈ 生成那段的時間。
@@ -99,6 +118,9 @@ class Citation(_Contract):
     source_url: HttpUrl
 
 
+RefusalReason = Literal["no_hits", "llm_refused"]
+
+
 class Answer(_Contract):
     """③ answer() 的回傳值，也是 request log 每一行的內容。"""
 
@@ -109,6 +131,11 @@ class Answer(_Contract):
     # 不可標成 refused，否則拒答率會被灌水。
     # refused=True 時 citations 必須為空；refused=False 時至少要有一筆引用（下方會檢查）。
     refused: bool
+    # 拒答原因，refused=True 時必填、refused=False 時必須是 None（下方會檢查）：
+    # - "no_hits"：檢索 0 筆命中，沒有呼叫 LLM
+    # - "llm_refused"：LLM 看過檢索到的條文後回 refused
+    # 系統沒有分數門檻，所以沒有 "below_threshold" 這種原因。
+    refusal_reason: RefusalReason | None = None
     model: str  # "qwen3:8b"、"gemini-..."
     retrieval: RetrievalResult  # 這次回答用的檢索結果，原樣保留
     # 量 answer() 端到端：從函式被呼叫到回傳，單位毫秒。
@@ -117,11 +144,13 @@ class Answer(_Contract):
     latency_ms: float
 
     @model_validator(mode="after")
-    def _refused_matches_citations(self) -> "Answer":
+    def _refused_consistent(self) -> "Answer":
         if self.refused and self.citations:
             raise ValueError("refused=True 時 citations 必須為空")
         if not self.refused and not self.citations:
             raise ValueError("refused=False 時至少要有一筆引用")
+        if self.refused != (self.refusal_reason is not None):
+            raise ValueError("refused=True 若且唯若 refusal_reason 不是 None")
         return self
 
 

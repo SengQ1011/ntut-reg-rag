@@ -20,3 +20,29 @@ jobs:
         run: |
           uv run python scripts/run_retrieval.py --preset bm25
           uv run python -m regrag.evaluation.regression --run eval/runs/bm25.trec
+  web:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      # gen:api 要跑 Python 匯出 OpenAPI
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync --locked
+        working-directory: .
+      - run: npm ci
+      # 後端 API 改了卻沒重新產生前端型別，這一步會失敗
+      - run: npm run gen:api && git diff --exit-code -- src/api/schema.gen.ts
+      # chunks 或 manifest（抓取日期）改了卻沒重新產生「收錄的法規」清單，這一步會失敗
+      - run: npm run gen:regulations && git diff --exit-code -- src/data/regulations.gen.json
+      - run: npm run lint
+      - run: npm run format:check
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build

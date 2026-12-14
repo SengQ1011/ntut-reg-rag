@@ -14,8 +14,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from regrag.ingest import load_chunks
-from regrag.ingest.build import load_latest_main_snapshots
 from regrag.ingest.check_chunks import _bare
+from regrag.ingest.manifest import load_latest_main_snapshots
 from regrag.ingest.parse_pdf import has_table_like_lines
 from regrag.schemas import Chunk
 

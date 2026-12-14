@@ -7,9 +7,13 @@ TREC run 格式，一行一筆：qid Q0 chunk_id rank score tag
 
 from collections.abc import Iterable
 from pathlib import Path
+from typing import Protocol
 
-from regrag.retrieval.bm25 import BM25Retriever
 from regrag.schemas import DevQuery, RetrievalResult
+
+
+class _Searcher(Protocol):
+    def search(self, query: str, k: int = 10) -> RetrievalResult: ...
 
 
 def trec_lines(qid: str, result: RetrievalResult, tag: str) -> list[str]:
@@ -19,7 +23,7 @@ def trec_lines(qid: str, result: RetrievalResult, tag: str) -> list[str]:
 
 
 def run_queries(
-    retriever: BM25Retriever,
+    retriever: _Searcher,
     queries: Iterable[DevQuery],
     tag: str,
     k: int = 10,

@@ -1,0 +1,377 @@
+{
+  "fetched_date": "2026-11-29",
+  "regulations": [
+    {
+      "doc_id": "ntut-academic-regulations",
+      "title": "學則",
+      "source_url": "https://oaa.ntut.edu.tw/var/file/8/1008/img/2966/A1.pdf",
+      "amended_date": "2026-06-02"
+    },
+    {
+      "doc_id": "ntut-admission-event-travel-subsidy",
+      "title": "辦理學生參加本校升學活動旅費補助作業要點",
+      "source_url": "https://oaa.ntut.edu.tw/var/file/8/1008/img/2943/173625934.pdf",
+      "amended_date": "2026-04-21"
+    },
+    {
+      "doc_id": "ntut-masters-prestudy",
+      "title": "碩士學位課程先修辦法",
+      "source_url": "https://oaa.ntut.edu.tw/var/file/8/1008/img/2966/B6.pdf",
+      "amended_date": "2025-05-15"
+    },
+    {
+      "doc_id": "ntut-bachelor-to-phd-direct-admission",
+      "title": "學士班應屆畢業生逕修讀博士學位辦法",
+      "source_url": "https://oaa.ntut.edu.tw/var/file/8/1008/img/2943/656973358.pdf",
+      "amended_date": "2025-12-01"
+    },
+    {
+      "doc_id": "ntut-master-to-phd-direct-admission",
+      "title": "碩士班研究生逕修讀博士學位辦法",
+      "source_url": "https://oaa.ntut.edu.tw/var/file/8/1008/img/2943/232249493.pdf",
+      "amended_date": "2025-12-01"
+    },
+    {
+      "doc_id": "ntut-tuition-payment-refund",
+      "title": "學費繳交及退費辦法",
+      "source_url": "https://oaa.ntut.edu.tw/var/file/8/1008/img/2966/C1.pdf",
+      "amended_date": "2021-05-12"
+    },
+    {
+      "doc_id": "ntut-department-transfer",
+      "title": "學生轉系辦法",
+      "source_url": "https://oaa.ntut.edu.tw/var/file/8/1008/img/2966/C2.pdf",
+      "amended_date": "2025-12-01"
+    },
+    {
+      "doc_id": "ntut-delayed-major-declaration",
+      "title": "學生學士班延後分流實施要點",
+      "source_url": "https://oaa.ntut.edu.tw/var/file/8/1008/img/2966/C3.pdf",
+      "amended_date": "2021-12-09"
+    },
+    {
+      "doc_id": "ntut-suspension-withdrawal",
+      "title": "學生休退學作業要點",
+      "source_url": "https://oaa.ntut.edu.tw/var/file/8/1008/img/2966/C4.pdf",
+      "amended_date": "2023-11-28"
+    },
+    {
+      "doc_id": "ntut-study-abroad-enrollment-status",
+      "title": "學生出國期間有關學業及學籍處理要點",
+      "source_url": "https://oaa.ntut.edu.tw/var/file/8/1008/img/2966/C6.pdf",
+      "amended_date": "2011-12-30"
+    },
+    {
+      "doc_id": "ntut-overseas-joint-degree",
+      "title": "與境外大學校院辦理聯合學制辦法",
+      "source_url": "https://oaa.ntut.edu.tw/var/file/8/1008/img/2966/C7_v2.pdf",
+      "amended_date": "2024-12-27"
+    },
+    {
+      "doc_id": "ntut-student-id-card",
+      "title": "學生證管理作業要點",
+      "source_url": "https://oaa.ntut.edu.tw/var/file/8/1008/img/2966/C8.pdf",
+      "amended_date": "2020-04-14"
+    },
+    {
+      "doc_id": "ntut-credit-transfer",
+      "title": "學生抵免學分辦法",
+      "source_url": "https://oaa.ntut.edu.tw/var/file/8/1008/img/2966/D1.pdf",
+      "amended_date": "2025-05-15"
+    },
+    {
+      "doc_id": "ntut-english-course-credit-transfer-until-113",
+      "title": "學生申請抵免英文課程實施要點",
+      "source_url": "https://oaa.ntut.edu.tw/var/file/8/1008/img/2966/D2.pdf",
+      "amended_date": "2025-05-15"
+    },
+    {
+      "doc_id": "ntut-english-course-exemption-from-114",
+      "title": "學生申請免修英文課程實施要點",
+      "source_url": "https://oaa.ntut.edu.tw/var/file/8/1008/img/2966/D3.pdf",
+      "amended_date": "2025-05-15"
+    },
+    {
+      "doc_id": "ntut-international-student-english-credit-transfer",
+      "title": "境外生申請抵免英文課程作業要點",
+      "source_url": "https://oaa.ntut.edu.tw/var/file/8/1008/img/2966/D4.pdf",
+      "amended_date": "2020-04-28"
+    },
+    {
+      "doc_id": "ntut-course-selection",
+      "title": "學生選課辦法",
+      "source_url": "https://oaa.ntut.edu.tw/var/file/8/1008/img/2966/E1.pdf",
+      "amended_date": "2025-05-15"
+    },
+    {
+      "doc_id": "ntut-junior-college-course-selection",
+      "title": "專科部學生選課辦法",
+      "source_url": "https://oaa.ntut.edu.tw/var/file/8/1008/img/2966/E2.pdf",
+      "amended_date": "2022-12-08"
+    },
+    {
+      "doc_id": "ntut-cross-division-course-selection",
+      "title": "跨部選課實施要點",
+      "source_url": "https://oaa.ntut.edu.tw/var/file/8/1008/img/2966/E3.pdf",
+      "amended_date": "2021-05-12"
+    },
+    {
+      "doc_id": "ntut-intercollegiate-course-selection",
+      "title": "校際選課實施準則",
+      "source_url": "https://oaa.ntut.edu.tw/var/file/8/1008/img/2966/E4.pdf",
+      "amended_date": "2021-05-12"
+    },
+    {
+      "doc_id": "ntut-regional-study-abroad",
+      "title": "推行大學校院區域留學實施要點",
+      "source_url": "https://oaa.ntut.edu.tw/var/file/8/1008/img/2966/E5.pdf",
+      "amended_date": "2013-12-31"
+    },
+    {
+      "doc_id": "ntut-undergraduate-internship-course",
+      "title": "日間部大學部『校外實習』課程開設準則",
+      "source_url": "https://oaa.ntut.edu.tw/var/file/8/1008/img/2966/E11.pdf",
+      "amended_date": "2024-05-29"
+    },
+    {
+      "doc_id": "ntut-graduate-internship-research-course",
+      "title": "研究所「校外實務研究」課程開設準則",
+      "source_url": "https://oaa.ntut.edu.tw/var/file/8/1008/img/2966/E12.pdf",
+      "amended_date": "2019-11-22"
+    },
+    {
+      "doc_id": "ntut-summer-session",
+      "title": "暑期開班授課實施要點",
+      "source_url": "https://oaa.ntut.edu.tw/var/file/8/1008/img/2966/E14.pdf",
+      "amended_date": "2004-12-27"
+    },
+    {
+      "doc_id": "ntut-online-digital-course-credit",
+      "title": "學生修習線上數位課程學分實施要點",
+      "source_url": "https://oaa.ntut.edu.tw/var/file/8/1008/img/2966/E16.pdf",
+      "amended_date": "2019-11-22"
+    },
+    {
+      "doc_id": "ntut-academic-program",
+      "title": "學程實施辦法",
+      "source_url": "https://oaa.ntut.edu.tw/var/file/8/1008/img/2966/F1.pdf",
+      "amended_date": "2025-05-15"
+    },
+    {
+      "doc_id": "ntut-interdisciplinary-capstone",
+      "title": "學生修讀跨領域專題實施要點",
+      "source_url": "https://oaa.ntut.edu.tw/var/file/8/1008/img/2966/F2.pdf",
+      "amended_date": "2024-05-29"
+    },
+    {
+      "doc_id": "ntut-second-specialty",
+      "title": "學生修讀第二專長實施要點",
+      "source_url": "https://oaa.ntut.edu.tw/var/file/8/1008/img/2966/F3.pdf",
+      "amended_date": "2016-06-03"
+    },
+    {
+      "doc_id": "ntut-self-directed-learning-course",
+      "title": "學生修讀自主學習專業選修課程實施要點",
+      "source_url": "https://oaa.ntut.edu.tw/var/file/8/1008/img/2966/F4.pdf",
+      "amended_date": "2024-05-29"
+    },
+    {
+      "doc_id": "ntut-minor",
+      "title": "學生修讀輔系辦法",
+      "source_url": "https://oaa.ntut.edu.tw/var/file/8/1008/img/2966/F5_v2.pdf",
+      "amended_date": "2024-12-27"
+    },
+    {
+      "doc_id": "ntut-double-major",
+      "title": "學生修讀雙主修辦法",
+      "source_url": "https://oaa.ntut.edu.tw/var/file/8/1008/img/2966/F6_v2.pdf",
+      "amended_date": "2024-12-27"
+    },
+    {
+      "doc_id": "ntut-semester-grade-submission-correction",
+      "title": "教師繳交及更正學期成績辦法",
+      "source_url": "https://oaa.ntut.edu.tw/var/file/8/1008/img/2966/G1.pdf",
+      "amended_date": "2025-12-01"
+    },
+    {
+      "doc_id": "ntut-examination-rules",
+      "title": "考試規則",
+      "source_url": "https://oaa.ntut.edu.tw/var/file/8/1008/img/2966/H1.pdf",
+      "amended_date": "2020-05-11"
+    },
+    {
+      "doc_id": "ntut-english-placement-exam",
+      "title": "共同必修英文分級分班及英文會考實施要點",
+      "source_url": "https://oaa.ntut.edu.tw/var/file/8/1008/img/2966/H3.pdf",
+      "amended_date": "2026-05-18"
+    },
+    {
+      "doc_id": "ntut-math-placement-exam",
+      "title": "基礎數學會考暨輔導課程實施要點",
+      "source_url": "https://oaa.ntut.edu.tw/var/file/8/1008/img/2966/H4.pdf",
+      "amended_date": "2025-12-01"
+    },
+    {
+      "doc_id": "ntut-cheating-disciplinary-notes",
+      "title": "學生作弊懲處注意事項",
+      "source_url": "https://oaa.ntut.edu.tw/var/file/8/1008/img/2966/H5.pdf",
+      "amended_date": "2020-03-03"
+    },
+    {
+      "doc_id": "ntut-chinese-placement-exam",
+      "title": "基礎國文會考實施要點",
+      "source_url": "https://oaa.ntut.edu.tw/var/file/8/1008/img/2966/H6.pdf",
+      "amended_date": "2022-12-08"
+    },
+    {
+      "doc_id": "ntut-early-graduation",
+      "title": "學生申請提前畢業辦法",
+      "source_url": "https://oaa.ntut.edu.tw/var/file/8/1008/img/2966/I1.pdf",
+      "amended_date": "2019-01-03"
+    },
+    {
+      "doc_id": "ntut-graduation-leaving-procedures",
+      "title": "學生畢業離校程序作業要點",
+      "source_url": "https://oaa.ntut.edu.tw/var/file/8/1008/img/2966/I2.pdf",
+      "amended_date": "2023-11-28"
+    },
+    {
+      "doc_id": "ntut-english-graduation-threshold-from-110-2",
+      "title": "學生英語能力畢業門檻實施要點",
+      "source_url": "https://oaa.ntut.edu.tw/var/file/8/1008/img/2966/I3-1.pdf",
+      "amended_date": "2025-05-15"
+    },
+    {
+      "doc_id": "ntut-graduate-english-graduation-threshold",
+      "title": "日間部研究生英語能力畢業門檻實施要點",
+      "source_url": "https://oaa.ntut.edu.tw/var/file/8/1008/img/2966/I4.pdf",
+      "amended_date": "2021-05-12"
+    },
+    {
+      "doc_id": "ntut-english-threshold-campus-test",
+      "title": "校內英語畢業門檻鑑定考試辦理要點",
+      "source_url": "https://oaa.ntut.edu.tw/var/file/8/1008/img/2966/I5.pdf",
+      "amended_date": null
+    },
+    {
+      "doc_id": "ntut-graduation-qualification-review",
+      "title": "學生畢業資格審核作業要點",
+      "source_url": "https://oaa.ntut.edu.tw/var/file/8/1008/img/2966/I6.pdf",
+      "amended_date": "2021-05-12"
+    },
+    {
+      "doc_id": "ntut-thesis-advisor-student-guidelines",
+      "title": "論文指導教授與研究生互動準則",
+      "source_url": "https://oaa.ntut.edu.tw/var/file/8/1008/img/2966/J3.pdf",
+      "amended_date": "2025-12-01"
+    },
+    {
+      "doc_id": "ntut-thesis-academic-ethics-violation",
+      "title": "博、碩士學位論文違反學術倫理案件處理要點",
+      "source_url": "https://oaa.ntut.edu.tw/var/file/8/1008/img/2966/J4.pdf",
+      "amended_date": "2024-05-29"
+    },
+    {
+      "doc_id": "ntut-masters-degree-examination",
+      "title": "碩士學位考試辦法",
+      "source_url": "https://oaa.ntut.edu.tw/var/file/8/1008/img/2966/J5.pdf",
+      "amended_date": "2025-05-15"
+    },
+    {
+      "doc_id": "ntut-doctoral-degree-examination",
+      "title": "博士學位考試辦法",
+      "source_url": "https://oaa.ntut.edu.tw/var/file/8/1008/img/2966/J6.pdf",
+      "amended_date": "2025-05-15"
+    },
+    {
+      "doc_id": "ntut-doctoral-candidacy-qualification",
+      "title": "博士學位候選人資格考核實施要點",
+      "source_url": "https://oaa.ntut.edu.tw/var/file/8/1008/img/2966/J7.pdf",
+      "amended_date": "2019-05-13"
+    },
+    {
+      "doc_id": "ntut-graduate-research-ethics-education",
+      "title": "研究生學術研究倫理教育實施要點",
+      "source_url": "https://oaa.ntut.edu.tw/var/file/8/1008/img/2966/J8.pdf",
+      "amended_date": "2019-01-03"
+    },
+    {
+      "doc_id": "ntut-foreign-language-certificate-award",
+      "title": "學生外語能力檢定獎勵實施要點",
+      "source_url": "https://oaa.ntut.edu.tw/var/file/8/1008/img/2966/K1.pdf",
+      "amended_date": "2025-12-02"
+    },
+    {
+      "doc_id": "ntut-honor-student-award",
+      "title": "榮譽學生頒發作業要點",
+      "source_url": "https://oaa.ntut.edu.tw/var/file/8/1008/img/2966/K2.pdf",
+      "amended_date": "2026-02-10"
+    },
+    {
+      "doc_id": "ntut-academic-excellence-award",
+      "title": "學業優良學生書卷奬獎勵要點",
+      "source_url": "https://oaa.ntut.edu.tw/var/file/8/1008/img/2966/K3.pdf",
+      "amended_date": "2018-10-30"
+    },
+    {
+      "doc_id": "ntut-graduate-research-achievement-award",
+      "title": "優秀本國研究生研究成果獎勵要點",
+      "source_url": "https://oaa.ntut.edu.tw/var/file/8/1008/img/2966/K7.pdf",
+      "amended_date": "2026-04-21"
+    },
+    {
+      "doc_id": "ntut-bilingual-learning-award",
+      "title": "學生雙語學習獎勵要點",
+      "source_url": "https://oaa.ntut.edu.tw/var/file/8/1008/img/2966/K13.pdf",
+      "amended_date": "2023-05-23"
+    },
+    {
+      "doc_id": "ntut-emi-teaching-assistant-award",
+      "title": "優良EMI教學助理獎勵要點",
+      "source_url": "https://oaa.ntut.edu.tw/var/file/8/1008/img/2966/K14.pdf",
+      "amended_date": "2023-05-23"
+    },
+    {
+      "doc_id": "ntut-technical-talent-student-guidance",
+      "title": "技優學生輔導作業要點",
+      "source_url": "https://oaa.ntut.edu.tw/var/file/8/1008/img/2966/L1.pdf",
+      "amended_date": "2021-12-09"
+    },
+    {
+      "doc_id": "ntut-skilled-student-competition-subsidy",
+      "title": "技能優良學生參加競賽補助申請作業要點",
+      "source_url": "https://oaa.ntut.edu.tw/var/file/8/1008/img/2966/L4.pdf",
+      "amended_date": "2025-06-10"
+    },
+    {
+      "doc_id": "ntut-distance-learning",
+      "title": "遠距教學實施要點",
+      "source_url": "https://oaa.ntut.edu.tw/var/file/8/1008/img/2966/M19.pdf",
+      "amended_date": "2023-05-19"
+    },
+    {
+      "doc_id": "ntut-disaster-affected-student-protection",
+      "title": "維護突遭重大災害學生學習權益處理要點",
+      "source_url": "https://oaa.ntut.edu.tw/var/file/8/1008/img/2966/N2.pdf",
+      "amended_date": "2015-12-09"
+    },
+    {
+      "doc_id": "ntut-degree-title-conferral",
+      "title": "各類學位名稱訂定及授予辦法",
+      "source_url": "https://oaa.ntut.edu.tw/var/file/8/1008/img/2966/N3.pdf",
+      "amended_date": "2021-05-12"
+    },
+    {
+      "doc_id": "ntut-certificate-fees",
+      "title": "學生請領證件收費標準",
+      "source_url": "https://oaa.ntut.edu.tw/var/file/8/1008/img/2966/N5.pdf",
+      "amended_date": "2021-10-26"
+    },
+    {
+      "doc_id": "ntut-military-service-flexible-study",
+      "title": "學士班學生就學期間服役彈性修業措施(含行政流程圖)",
+      "source_url": "https://oaa.ntut.edu.tw/var/file/8/1008/img/2966/N6.pdf",
+      "amended_date": "2024-12-27"
+    }
+  ]
+}

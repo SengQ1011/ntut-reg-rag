@@ -1,0 +1,8 @@
+fake-q1 fake-a#art1
+fake-q1 fake-a#art2
+fake-q1 fake-a#art3
+fake-q2 fake-b#art1
+fake-q2 fake-b#art2
+fake-q2 fake-b#art3
+fake-q3 fake-c#art1
+fake-q3 fake-c#art2
