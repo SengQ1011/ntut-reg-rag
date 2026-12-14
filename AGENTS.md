@@ -15,6 +15,7 @@
   | `Answer` | ③ | `regrag.llm.answer(query, k=5, backend="ollama") -> Answer`；要先拿到檢索結果再拿回答時用 `regrag.llm.answer_steps(query, k=5, backend="ollama", program=None, clarify=False, default_program=None)`，`clarify=True` 時第二步可能是 `Clarification` 而不是 `Answer` |
   | `DevQuery`（eval/dev.jsonl、eval/holdout.jsonl） | ④ | `regrag.evaluation.load_queries(path) -> list[DevQuery]` |
   | TREC run 檔（eval/runs/*.trec） | ④ 定格式（eval/guidelines.md），② 寫、④ 讀 | ② `regrag.retrieval.runfile.write_run` 寫、④ `regrag.evaluation.run_eval.load_run` 讀；往返測試在 `tests/test_trec_roundtrip.py` |
+  | request log（logs/requests-*.jsonl） | ③ 寫（`regrag.api.request_log`）、④ 讀 | `regrag.evaluation.request_log.load_logged_answers(paths) -> list[LoggedAnswer]`；#31 之前缺 `refusal_reason` 的拒答，讀取時依檢索結果補回 |
 
 - 讀寫共用資料前，先查上表，並搜尋 src/regrag/ 裡負責的模組有沒有入口。沒有就直接寫進負責的模組並匯出，
   再更新上表，不要在自己的模組另寫一份；開 PR 請該模組負責人 review。表太長時再搬到獨立文件。
@@ -49,6 +50,7 @@
 - 問答（未實作）：uv run python -m regrag.ask "問題"
 - 評估：uv run python -m regrag.evaluation.run_eval --run eval/runs/xxx.trec [--qrels eval/dev.qrels] [--per-query]
 - 回歸檢查（CI 也跑）：uv run python -m regrag.evaluation.regression --run eval/runs/bm25.trec [--update]
+- 引用驗證（會呼叫 LLM，約 10 分鐘）：uv run python -m regrag.evaluation.citation_eval [--backend gemini] [--answers 已存的.answers.jsonl]
 - 啟動 API（含 build 好的網頁）：uv run python -m regrag.api（request log 寫到 logs/）
 - 網頁開發：先啟動 API，再 cd web && npm install && npm run dev，開它印出的網址（通常是 http://localhost:5173），改了會自動更新（/ask 等請求會轉給 :8000；API 不在 8000 就先設 REGRAG_API=http://127.0.0.1:8010）
 - 網頁 build：cd web && npm run build，之後 uv run python -m regrag.api 就能直接開網頁
