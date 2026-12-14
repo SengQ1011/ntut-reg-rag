@@ -50,3 +50,11 @@ export const fakeAnswer: Answer = {
   retrieval: fakeRetrieval,
   latency_ms: 6200,
 }
+
+/** #31 之前存的拒答：沒有 refusal_reason（讀舊資料的相容測試用）。 */
+export const fakeOldRefusal: Answer = {
+  ...fakeAnswer,
+  answer: '查無相關規定。',
+  citations: [],
+  refused: true,
+}
