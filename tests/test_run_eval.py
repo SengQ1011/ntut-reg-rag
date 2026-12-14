@@ -101,6 +101,12 @@ def test_mean_scores_rejects_empty():
         mean_scores({})
 
 
+def test_mean_scores_rejects_missing_metric():
+    # 只有 recall2@k 可以缺值；其他指標缺值代表上游有 bug，要報錯
+    with pytest.raises(KeyError):
+        mean_scores({"fake-q1": {"recall@5": 1.0}, "fake-q2": {}}, metrics=("recall@5",))
+
+
 @pytest.mark.parametrize(
     ("name", "content"),
     [

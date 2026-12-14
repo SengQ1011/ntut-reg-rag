@@ -212,12 +212,18 @@ def mean_scores(
     *,
     metrics: Sequence[str] = METRICS,
 ) -> dict[str, float]:
-    """各指標對有該指標的題目取平均。沒有題目時丟 ValueError，不回傳 0 以免誤導。"""
+    """各指標對每題取平均；recall2@k 只算有 2 分條文的題目。
+
+    沒有題目時丟 ValueError，不回傳 0 以免誤導；recall2@k 以外的指標缺值時丟 KeyError。
+    """
     if not per_query:
         raise ValueError("qrels 沒有任何可評估的題目")
     means: dict[str, float] = {}
     for m in metrics:
-        vals = [s[m] for s in per_query.values() if m in s]
+        if m.startswith("recall2@"):  # 沒有 2 分條文的題目不計入
+            vals = [s[m] for s in per_query.values() if m in s]
+        else:  # 其他指標每題都要有，缺了代表上游有 bug
+            vals = [s[m] for s in per_query.values()]
         if not vals:
             raise ValueError(f"沒有任何題目包含指標 {m!r}")
         means[m] = sum(vals) / len(vals)
