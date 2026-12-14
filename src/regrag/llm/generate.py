@@ -3,11 +3,12 @@
 import logging
 import re
 import time
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 
 from regrag.llm.client import LLMClient
 from regrag.llm.parsing import LLMOutputError, parse_llm_output
 from regrag.llm.prompt import build_prompt
+from regrag.llm.references import uncollected_references, with_uncollected_notice
 from regrag.schemas import Answer, Chunk, Citation, Hit, RefusalReason, RetrievalResult
 
 logger = logging.getLogger(__name__)
@@ -28,6 +29,7 @@ def generate(
     *,
     include_chapter: bool = True,
     programs: Sequence[str] = (),
+    collected_names: Collection[str] | None = None,
 ) -> Answer:
     """把檢索結果全部交給 LLM 回答，組成通過合約驗證的 Answer。
 
@@ -42,6 +44,7 @@ def generate(
     started_at：answer() 開始時的 time.perf_counter()。合約規定 latency_ms 量 answer() 端到端。
     include_chapter：prompt 是否帶篇章名，給「有無 chapter」的端到端比較用。
     programs：提問者的學制，寫進 prompt；不改 Answer.query。
+    collected_names：有收錄的法規名稱；給了就在回答後面註明沒收錄的引用。
     """
     hits = retrieval.hits
     if not hits:
@@ -57,6 +60,11 @@ def generate(
     if not citations:
         raise LLMOutputError("LLM 回答了，但沒有任何合法的引用編號", raw)
     answer_text = _replace_markers(output.answer, hits)
+    if collected_names is not None:
+        cited = {c.chunk_id for c in citations}
+        texts = [h.chunk.text for h in hits if h.chunk.chunk_id in cited]
+        names = uncollected_references(answer_text, texts, collected_names)
+        answer_text = with_uncollected_notice(answer_text, names)
     return _build_answer(retrieval, llm.model, started_at, answer_text, citations)
 
 

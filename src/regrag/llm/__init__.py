@@ -1,9 +1,11 @@
 """③ 生成。對外提供 answer；網頁要分段顯示時用 answer_steps。"""
 
+import os
 import time
 from collections.abc import Iterator
+from functools import lru_cache
 
-from regrag import retrieval
+from regrag import ingest, retrieval
 from regrag.llm import backends
 from regrag.llm.backends import Backend
 from regrag.llm.generate import generate
@@ -22,6 +24,15 @@ Step = RetrievalResult | Answer | Clarification
 
 # 照學制篩選時先多抓這麼多條再篩，篩完才夠 k 條
 PROGRAM_POOL_K = 50
+
+
+@lru_cache(maxsize=4)
+def _load_collected_names(chunks_path: str) -> frozenset[str]:
+    return ingest.load_collected_names(chunks_path)
+
+
+def _collected_names() -> frozenset[str]:
+    return _load_collected_names(os.environ.get("REGRAG_CHUNKS") or "data/chunks.jsonl")
 
 
 def answer_steps(
@@ -66,7 +77,9 @@ def answer_steps(
         yield Clarification(tuple(ordered(plan.ask)))
     else:
         programs = ordered(plan.filter or frozenset())
-        yield generate(result, client, started_at, programs=programs)
+        yield generate(
+            result, client, started_at, programs=programs, collected_names=_collected_names()
+        )
 
 
 def answer(query: str, k: int = 5, backend: Backend = "ollama") -> Answer:

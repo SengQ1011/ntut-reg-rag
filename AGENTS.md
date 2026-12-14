@@ -11,10 +11,11 @@
   | `Chunk`（data/chunks.jsonl） | ① | `regrag.ingest.load_chunks(path) -> list[Chunk]` |
   | doc2query 問法（data/expansions.jsonl） | ① | `regrag.ingest.load_expansions(path) -> dict[str, list[str]]`；建索引用 `regrag.ingest.load_query_lookup(path)`，條文修訂後（`text_hash` 不符）不回傳舊問法；完整紀錄用 `regrag.ingest.load_expansion_records(path)`；檢查問法和 chunks 是否一一對應用 `regrag.ingest.coverage_problems(chunks, records) -> list[str]` |
   | 法規快照紀錄（data/manifest.csv） | ① | `regrag.ingest.load_latest_main_snapshots(manifest_path) -> dict[str, SnapshotRecord]`：每部法規最新的本文快照，抓取日期看 `fetched_at` |
+  | 收錄的法規名稱（data/chunks.jsonl 篇名＋data/inventory.csv 的 aliases） | ① | `regrag.ingest.load_collected_names() -> frozenset[str]`；比對前用 `regrag.ingest.normalize_name` |
   | `RetrievalResult` | ② | `regrag.retrieval.search(query, k=10) -> RetrievalResult` |
   | `Answer` | ③ | `regrag.llm.answer(query, k=5, backend="ollama") -> Answer`；要先拿到檢索結果再拿回答時用 `regrag.llm.answer_steps(query, k=5, backend="ollama", program=None, clarify=False, default_program=None)`，`clarify=True` 時第二步可能是 `Clarification` 而不是 `Answer` |
-  | `DevQuery`（eval/dev.jsonl、eval/holdout.jsonl） | ④ | `regrag.evaluation.load_queries(path) -> list[DevQuery]`（待 ④ 搬過去，目前在 `evaluation/run_eval.py`，② 的 `runfile.py` 另有一份要刪） |
-  | TREC run 檔（eval/runs/*.trec） | ④ 定格式（eval/guidelines.md），② 寫、④ 讀 | 兩邊要有往返測試：② 寫出的檔案 ④ 讀得回來 |
+  | `DevQuery`（eval/dev.jsonl、eval/holdout.jsonl） | ④ | `regrag.evaluation.load_queries(path) -> list[DevQuery]` |
+  | TREC run 檔（eval/runs/*.trec） | ④ 定格式（eval/guidelines.md），② 寫、④ 讀 | ② `regrag.retrieval.runfile.write_run` 寫、④ `regrag.evaluation.run_eval.load_run` 讀；往返測試在 `tests/test_trec_roundtrip.py` |
 
 - 讀寫共用資料前，先查上表，並搜尋 src/regrag/ 裡負責的模組有沒有入口。沒有就直接寫進負責的模組並匯出，
   再更新上表，不要在自己的模組另寫一份；開 PR 請該模組負責人 review。表太長時再搬到獨立文件。

@@ -5,7 +5,8 @@ from pathlib import Path
 
 import pytest
 
-from regrag.evaluation.run_eval import load_queries, load_run
+from regrag.evaluation import load_queries
+from regrag.evaluation.run_eval import load_run
 from regrag.ingest.expand import chunk_text_hash
 from regrag.retrieval import presets
 
