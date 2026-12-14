@@ -7,9 +7,10 @@ eval/runs/{preset}.trec。算指標用 ④ 的評估腳本，例如：
 
 import argparse
 
+from regrag.evaluation import load_queries
 from regrag.ingest import load_chunks
 from regrag.retrieval.presets import PRESET_NAMES, build
-from regrag.retrieval.runfile import load_queries, run_queries, write_run
+from regrag.retrieval.runfile import run_queries, write_run
 
 
 def main(argv: list[str] | None = None) -> None:

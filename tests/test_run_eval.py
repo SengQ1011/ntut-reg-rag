@@ -16,13 +16,13 @@ from pathlib import Path
 
 import pytest
 
+from regrag.evaluation import load_queries
 from regrag.evaluation.run_eval import (
     check_inputs,
     evaluate,
     judged_at_k,
     load_judged,
     load_qrels,
-    load_queries,
     load_run,
     main,
     mean_scores,

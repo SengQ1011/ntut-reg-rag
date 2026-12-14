@@ -44,6 +44,12 @@ class Recorder:
         return FakeLLM()
 
 
+@pytest.fixture(autouse=True)
+def fake_collected_names(monkeypatch: pytest.MonkeyPatch):
+    """避免測試讀到真實 data/，一律用假法規清單。"""
+    monkeypatch.setattr(llm, "_collected_names", lambda: frozenset({"假抵免辦法"}))
+
+
 @pytest.fixture
 def patch(monkeypatch: pytest.MonkeyPatch):
     def _patch(result: RetrievalResult, search_delay_s: float = 0.0) -> Recorder:
@@ -511,3 +517,33 @@ def test_rerank_failure_answers_in_original_order(patch, mixed):
 
     assert first.hits == mixed.hits[:3]
     assert reports == []
+
+
+def test_answer_steps_appends_uncollected_reference_notice(
+    patch, monkeypatch: pytest.MonkeyPatch, retrieval: RetrievalResult
+):
+    """answer_steps 要把 _collected_names 接進 generate，引用到未收錄法規時加上提醒。"""
+    first = retrieval.hits[0]
+    cited = first.model_copy(
+        update={
+            "chunk": first.chunk.model_copy(
+                update={"text": "依「假獎懲辦法」及「假抵免辦法」辦理。"}
+            )
+        }
+    )
+    result = retrieval.model_copy(update={"hits": [cited, *retrieval.hits[1:]]})
+    patch(result)
+
+    class MentioningLLM(FakeLLM):
+        def complete(self, prompt: str) -> str:
+            return (
+                '{"answer": "依假獎懲辦法及假抵免辦法辦理。", "citations": [1], "refused": false}'
+            )
+
+    monkeypatch.setattr(backends, "make_client", lambda backend: MentioningLLM())
+
+    *_, last = llm.answer_steps(result.query, backend="gemini")
+
+    assert isinstance(last, Answer)
+    assert "本系統沒有收錄「假獎懲辦法」" in last.answer
+    assert "「假抵免辦法」" not in last.answer.split("本系統沒有收錄", 1)[1]
