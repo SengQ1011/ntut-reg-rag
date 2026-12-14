@@ -11,7 +11,7 @@
   | `Chunk`（data/chunks.jsonl） | ① | `regrag.ingest.load_chunks(path) -> list[Chunk]` |
   | doc2query 問法（data/expansions.jsonl） | ① | `regrag.ingest.load_expansions(path) -> dict[str, list[str]]`；建索引用 `regrag.ingest.load_query_lookup(path)`，條文修訂後（`text_hash` 不符）不回傳舊問法；完整紀錄用 `regrag.ingest.load_expansion_records(path)`；檢查問法和 chunks 是否一一對應用 `regrag.ingest.coverage_problems(chunks, records) -> list[str]` |
   | 法規快照紀錄（data/manifest.csv） | ① | `regrag.ingest.load_latest_main_snapshots(manifest_path) -> dict[str, SnapshotRecord]`：每部法規最新的本文快照，抓取日期看 `fetched_at` |
-  | `RetrievalResult` | ② | `regrag.retrieval.search(query, k=10) -> RetrievalResult`；篩選後要重排用 `regrag.retrieval.rerank_result(result, k=5) -> RetrievalResult`，實際會不會重排看 `regrag.retrieval.rerank_enabled() -> bool`（`REGRAG_RERANK=1` 且有 CUDA） |
+  | `RetrievalResult` | ② | `regrag.retrieval.search(query, k=10) -> RetrievalResult`；篩選後要重排用 `regrag.retrieval.rerank_result(result, k=5, on_rerank=None) -> RetrievalResult`（模型載入或打分失敗時照原順序回傳，真的重排過才呼叫 `on_rerank`），實際會不會重排看 `regrag.retrieval.rerank_enabled() -> bool`（`REGRAG_RERANK=1`、有 CUDA，且模型沒有載入失敗），啟動時先載入模型用 `regrag.retrieval.prepare_rerank() -> bool` |
   | `Answer` | ③ | `regrag.llm.answer(query, k=5, backend="ollama") -> Answer`；要先拿到檢索結果再拿回答時用 `regrag.llm.answer_steps(query, k=5, backend="ollama", program=None, clarify=False, default_program=None)`，`clarify=True` 時第二步可能是 `Clarification` 而不是 `Answer` |
   | `DevQuery`（eval/dev.jsonl、eval/holdout.jsonl） | ④ | `regrag.evaluation.load_queries(path) -> list[DevQuery]`（待 ④ 搬過去，目前在 `evaluation/run_eval.py`，② 的 `runfile.py` 另有一份要刪） |
   | TREC run 檔（eval/runs/*.trec） | ④ 定格式（eval/guidelines.md），② 寫、④ 讀 | 兩邊要有往返測試：② 寫出的檔案 ④ 讀得回來 |

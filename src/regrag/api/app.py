@@ -123,9 +123,10 @@ def create_app(
     request_log 為 None 時不寫 log（測試預設如此）；正式啟動由 __main__ 傳入。
     """
     backend = None if steps_fn is not None else backend_from_env()
-    # 啟動時就判斷：開關打錯直接報錯，沒有 CUDA 的提醒也在這時印出
+    # 啟動時就判斷並載入模型：開關打錯直接報錯，沒有 CUDA 的提醒也在這時印出，
+    # 第一個問題也不用等模型載入
     if steps_fn is None:
-        retrieval.rerank_enabled()
+        retrieval.prepare_rerank()
     run_steps = steps_fn or _default_steps_fn(backend or DEFAULT_BACKEND)
     app = FastAPI(title="ntut-reg-rag", version="0.1.0")
 

@@ -194,17 +194,20 @@ def make_cross_encoder_scorer(
 
 
 _scorer: RerankScorer | None = None
-# None 代表還沒讀過開關與 CUDA
+# None 代表還沒讀過開關與 CUDA；模型載入失敗後改成 False，之後不再重排
 _enabled: bool | None = None
+# 開關和模型分開鎖：載入或打分時，其他請求問 rerank_enabled() 不用等
+_enabled_lock = threading.Lock()
 # API 用 thread pool 跑請求：模型只能載入一次，tokenizer 也不能同時給多個執行緒用
-_lock = threading.Lock()
+_model_lock = threading.Lock()
 
 
 def set_scorer(scorer: RerankScorer | None) -> None:
     """換掉 rerank_result() 的打分函式並開啟重排（測試用）；傳 None 代表下次重新判斷與載入。"""
     global _scorer, _enabled
-    with _lock:
+    with _model_lock:
         _scorer = scorer
+    with _enabled_lock:
         _enabled = None if scorer is None else True
 
 
@@ -221,31 +224,74 @@ def _resolve_enabled() -> bool:
 
 
 def rerank_enabled() -> bool:
-    """正式問答實際會不會重排：開關有開，而且有可用的 CUDA。
+    """正式問答實際會不會重排：開關有開、有可用的 CUDA，而且模型沒有載入失敗。
 
-    第一次呼叫時決定，之後不變。不載入模型；開關關閉時也不 import torch。
+    第一次呼叫時決定，之後只會從 True 變成 False（模型載入失敗）。
+    不載入模型；開關關閉時也不 import torch。
     """
     global _enabled
-    with _lock:
+    if _enabled is not None:
+        return _enabled
+    with _enabled_lock:
         if _enabled is None:
             _enabled = _resolve_enabled()
         return _enabled
 
 
-def rerank_result(result: RetrievalResult, k: int = 5) -> RetrievalResult:
+def _loaded_scorer() -> RerankScorer | None:
+    """回傳打分函式，第一次呼叫時載入模型；呼叫前要先拿 _model_lock。
+
+    載入失敗就關掉重排並回傳 None，之後的請求不再重試（每次重試都要等好幾 GB 的載入）。
+    """
+    global _scorer, _enabled
+    if _scorer is None:
+        try:
+            _scorer = make_cross_encoder_scorer(device="cuda")
+        except Exception:
+            logger.exception("重排模型載入失敗，之後都不重排")
+            with _enabled_lock:
+                _enabled = False
+            return None
+    return _scorer
+
+
+def prepare_rerank() -> bool:
+    """決定要不要重排，要的話先載入模型，第一個問題才不用等；回傳之後會不會重排。
+
+    API 啟動時呼叫。開關的值打錯時丟 ValueError；模型載入失敗只記 log，之後不重排。
+    """
+    if not rerank_enabled():
+        return False
+    with _model_lock:
+        return _loaded_scorer() is not None
+
+
+def rerank_result(
+    result: RetrievalResult, k: int = 5, *, on_rerank: Callable[[], None] | None = None
+) -> RetrievalResult:
     """重排檢索結果並取前 k 條，用 RRF 融合 BM25 名次與重排名次。
 
     要篩選的話先篩再傳進來，否則沒重排過的條文會補進前 k 條。
-    rerank_enabled() 為 False 或沒有命中時不呼叫模型，照原順序取前 k 條。
-    第一次重排時載入模型。latency_ms 維持 search() 的時間，不含重排。
+    rerank_enabled() 為 False 或沒有命中時不呼叫模型，照原順序取前 k 條；
+    模型載入或打分失敗時也一樣，記 log 但不丟例外。
+    on_rerank：真的重排過才呼叫一次。
+    第一次重排時載入模型（API 已在啟動時用 prepare_rerank() 載入）。
+    latency_ms 維持 search() 的時間，不含重排。
     """
-    global _scorer
     if k < 1:
         raise ValueError(f"k 必須 >= 1，收到 {k}")
+    unranked = result.model_copy(update={"hits": result.hits[:k]})
     if not result.hits or not rerank_enabled():
-        return result.model_copy(update={"hits": result.hits[:k]})
-    with _lock:
-        if _scorer is None:
-            _scorer = make_cross_encoder_scorer(device="cuda")
-        hits = rerank_hits(result.query, result.hits, _scorer, rrf_k=DEFAULT_RRF_K)
+        return unranked
+    with _model_lock:
+        scorer = _loaded_scorer()
+        if scorer is None:
+            return unranked
+        try:
+            hits = rerank_hits(result.query, result.hits, scorer, rrf_k=DEFAULT_RRF_K)
+        except Exception:
+            logger.exception("重排失敗，這題照原順序回答")
+            return unranked
+    if on_rerank is not None:
+        on_rerank()
     return result.model_copy(update={"hits": hits[:k]})

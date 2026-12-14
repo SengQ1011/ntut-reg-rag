@@ -291,3 +291,18 @@ def test_bad_rerank_switch_fails_at_startup(monkeypatch: pytest.MonkeyPatch) -> 
     monkeypatch.setenv(rerank.RERANK_ENV, "yes")
     with pytest.raises(ValueError, match="REGRAG_RERANK"):
         create_app(static_dir=Path("no-such-dir"))
+
+
+def test_startup_loads_rerank_model(monkeypatch: pytest.MonkeyPatch) -> None:
+    """有開重排時啟動就載入模型，第一個問題不用等。"""
+    loads: list[str] = []
+
+    def loader(*, device: str):
+        loads.append(device)
+        return lambda query, docs: [0.0] * len(docs)
+
+    monkeypatch.setenv(rerank.RERANK_ENV, "1")
+    monkeypatch.setattr(rerank, "cuda_available", lambda: True)
+    monkeypatch.setattr(rerank, "make_cross_encoder_scorer", loader)
+    create_app(static_dir=Path("no-such-dir"))
+    assert loads == ["cuda"]

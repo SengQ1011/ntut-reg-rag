@@ -56,12 +56,17 @@ def answer_steps(
     plan = plan_for(query, program, clarify, default_program)
     # 反問學制時不會呼叫 LLM，不用重排
     reranking = plan.ask is None and retrieval.rerank_enabled()
+    # 模型載入或打分失敗時 rerank_result 會照原順序回傳，所以另外記這題有沒有真的重排
+    reranked = False
+
+    def mark_reranked() -> None:
+        nonlocal reranked
+        reranked = True
+        if on_rerank is not None:
+            on_rerank()
 
     def rerank(candidates: RetrievalResult) -> RetrievalResult:
-        reranked = retrieval.rerank_result(candidates, k)
-        if candidates.hits and on_rerank is not None:
-            on_rerank()
-        return reranked
+        return retrieval.rerank_result(candidates, k, on_rerank=mark_reranked)
 
     if plan.filter is None:
         if reranking:
@@ -77,7 +82,7 @@ def answer_steps(
         if borrows(plan.filter):
             same = plan.search_query == query
             plain = pool if same else retrieval.search(query, k=max(k, PROGRAM_POOL_K))
-            result = add_borrowed(result, pool, plain, plan.filter, k, reranked=reranking)
+            result = add_borrowed(result, pool, plain, plan.filter, k, reranked=reranked)
     yield result
     if plan.ask is not None:
         yield Clarification(tuple(ordered(plan.ask)))

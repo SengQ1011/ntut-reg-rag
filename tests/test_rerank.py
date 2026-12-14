@@ -327,7 +327,8 @@ def _result(n: int) -> RetrievalResult:
 
 
 def _fail_loader(**kwargs):
-    raise AssertionError("不應載入重排模型")
+    # pytest.fail 不是 Exception，rerank_result 的載入失敗處理攔不到
+    pytest.fail("不應載入重排模型")
 
 
 def test_rerank_entry_is_exported():
@@ -445,3 +446,113 @@ def test_concurrent_requests_load_once_and_score_one_at_a_time(monkeypatch):
     assert loads == ["cuda"]
     assert len(done) == 8
     assert not overlapped
+
+
+def _enable(monkeypatch, loader) -> None:
+    monkeypatch.setenv(rerank.RERANK_ENV, "1")
+    monkeypatch.setattr(rerank, "cuda_available", lambda: True)
+    monkeypatch.setattr(rerank, "make_cross_encoder_scorer", loader)
+
+
+def test_load_failure_keeps_order_and_stops_retrying(monkeypatch, caplog):
+    """模型下載或載入失敗：照原順序回答、不回報重排，之後的請求也不再重試載入。"""
+    loads: list[str] = []
+
+    def loader(*, device: str):
+        loads.append(device)
+        raise OSError("下載失敗")
+
+    _enable(monkeypatch, loader)
+    pool = _result(6)
+    reports: list[str] = []
+    for _ in range(2):
+        got = rerank.rerank_result(pool, k=5, on_rerank=lambda: reports.append("reranked"))
+        assert got.hits == pool.hits[:5]
+    assert loads == ["cuda"]
+    assert reports == []
+    assert rerank.rerank_enabled() is False
+    assert "載入失敗" in caplog.text
+
+
+def test_scoring_failure_keeps_order_for_that_query_only(caplog):
+    """打分失敗（例如 CUDA OOM）只影響這一題，下一題照樣重排。"""
+    calls: list[str] = []
+
+    def scorer(query, docs):
+        calls.append(query)
+        if len(calls) == 1:
+            raise RuntimeError("CUDA out of memory")
+        return [float(i) for i in range(len(docs))]
+
+    rerank.set_scorer(scorer)
+    pool = _result(3)
+    reports: list[str] = []
+
+    first = rerank.rerank_result(pool, k=3, on_rerank=lambda: reports.append("reranked"))
+    assert first.hits == pool.hits
+    assert reports == []
+    assert "重排失敗" in caplog.text
+
+    second = rerank.rerank_result(pool, k=3, on_rerank=lambda: reports.append("reranked"))
+    assert second.hits != pool.hits
+    assert reports == ["reranked"]
+
+
+def test_on_rerank_reports_after_scoring():
+    rerank.set_scorer(lambda query, docs: [0.0] * len(docs))
+    reports: list[str] = []
+    rerank.rerank_result(_result(3), k=2, on_rerank=lambda: reports.append("reranked"))
+    assert reports == ["reranked"]
+
+
+def test_prepare_rerank_loads_model_before_first_query(monkeypatch):
+    loads: list[str] = []
+
+    def loader(*, device: str):
+        loads.append(device)
+        return lambda query, docs: [0.0] * len(docs)
+
+    _enable(monkeypatch, loader)
+    assert rerank.prepare_rerank() is True
+    assert loads == ["cuda"]
+    rerank.rerank_result(_result(3), k=2)
+    assert loads == ["cuda"]
+
+
+def test_prepare_rerank_when_off_skips_model(monkeypatch):
+    monkeypatch.setattr(rerank, "make_cross_encoder_scorer", _fail_loader)
+    assert rerank.prepare_rerank() is False
+
+
+def test_prepare_rerank_load_failure_turns_rerank_off(monkeypatch, caplog):
+    def loader(*, device: str):
+        raise RuntimeError("CUDA out of memory")
+
+    _enable(monkeypatch, loader)
+    assert rerank.prepare_rerank() is False
+    assert rerank.rerank_enabled() is False
+    assert "載入失敗" in caplog.text
+
+
+def test_rerank_enabled_answers_while_another_query_is_scoring():
+    """打分時其他請求問開關不用等模型的鎖。"""
+    started, release = threading.Event(), threading.Event()
+
+    def scorer(query, docs):
+        started.set()
+        release.wait(5)
+        return [0.0] * len(docs)
+
+    rerank.set_scorer(scorer)
+    worker = threading.Thread(target=rerank.rerank_result, args=(_result(3),))
+    worker.start()
+    try:
+        assert started.wait(5)
+        answered: list[bool] = []
+        probe = threading.Thread(target=lambda: answered.append(rerank.rerank_enabled()))
+        probe.start()
+        probe.join(1)
+        assert answered == [True]
+    finally:
+        release.set()
+        worker.join()
