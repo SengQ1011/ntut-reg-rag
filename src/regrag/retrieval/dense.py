@@ -8,6 +8,7 @@
 import hashlib
 import sys
 import time
+import zipfile
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -170,7 +171,8 @@ def _read_cache(path: Path, fingerprint: str, rows: int) -> np.ndarray | None:
             if str(data["fingerprint"]) != fingerprint:
                 return None
             vectors = data["vectors"]
-    except (OSError, ValueError, KeyError):
+    # 空檔是 EOFError，寫到一半的檔案是 BadZipFile
+    except (OSError, ValueError, KeyError, EOFError, zipfile.BadZipFile):
         return None
     if vectors.ndim != 2 or vectors.shape[0] != rows:
         return None

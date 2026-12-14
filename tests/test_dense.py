@@ -155,9 +155,25 @@ def test_encode_with_cache_reuses_file_until_text_or_model_changes(tmp_path, chu
     assert len(enc.calls) == 3  # 條文改了就重編
 
 
-def test_encode_with_cache_rebuilds_broken_file(tmp_path, chunks):
+def _truncated_npz(tmp_path) -> bytes:
+    good = tmp_path / "good.npz"
+    np.savez(good, fingerprint=np.array("x"), vectors=np.zeros((2, 2), np.float32))
+    raw = good.read_bytes()
+    return raw[: len(raw) // 2]
+
+
+@pytest.mark.parametrize(
+    "broken",
+    [
+        lambda tmp_path: b"not a npz",  # ValueError
+        lambda tmp_path: b"",  # 空檔：EOFError
+        _truncated_npz,  # 寫到一半：zipfile.BadZipFile
+    ],
+    ids=["garbage", "empty", "truncated"],
+)
+def test_encode_with_cache_rebuilds_broken_file(tmp_path, chunks, broken):
     path = tmp_path / "dense.npz"
-    path.write_bytes(b"not a npz")
+    path.write_bytes(broken(tmp_path))
     enc = FakeEncoder()
     vectors = encode_with_cache(chunks, enc, path, model_key="m1")
     assert vectors.shape == (len(chunks), len(VOCAB))
