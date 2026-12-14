@@ -1,7 +1,8 @@
 """① 資料建置。
 
-對外提供 load_chunks、load_latest_main_snapshots，以及 doc2query 問法的
-load_expansions、load_query_lookup、load_expansion_records、coverage_problems。
+對外提供 load_chunks、load_latest_main_snapshots、load_collected_names、normalize_name，
+以及 doc2query 問法的 load_expansions、load_query_lookup、load_expansion_records、
+coverage_problems。
 """
 
 import json
@@ -14,16 +15,19 @@ from regrag.ingest.expand import (
     load_query_lookup,
 )
 from regrag.ingest.manifest import SnapshotRecord, load_latest_main_snapshots
+from regrag.ingest.names import load_collected_names, normalize_name
 from regrag.schemas import Chunk
 
 __all__ = [
     "SnapshotRecord",
     "coverage_problems",
     "load_chunks",
+    "load_collected_names",
     "load_expansion_records",
     "load_expansions",
     "load_latest_main_snapshots",
     "load_query_lookup",
+    "normalize_name",
 ]
 
 
