@@ -133,11 +133,11 @@ def recall2_at_k(ranking: list[str], relevant: Mapping[str, int], k: int = 5) ->
 
 
 def judged_at_k(ranking: list[str], judged: Collection[str], k: int = 5) -> float:
-    """前 k 筆中在 qrels 出現過（含 0 分）的比例；run 為空時回傳 0.0。"""
-    top = ranking[:k]
-    if not top:
-        return 0.0
-    return sum(1 for c in top if c in judged) / len(top)
+    """前 k 筆中在 qrels 出現過（含 0 分）的條數 ÷ k。
+
+    分母固定是 k：run 不足 k 筆時缺的部分算未標註，結果少的 run 才不會看起來全部標過。
+    """
+    return sum(1 for c in ranking[:k] if c in judged) / k
 
 
 def reciprocal_rank(ranking: list[str], relevant: dict[str, int], k: int | None = None) -> float:
@@ -241,6 +241,8 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
 
     metrics = tuple(m.strip() for m in args.metrics.split(",") if m.strip())
+    if not metrics:
+        ap.error("--metrics 至少要有一個指標")
     run = load_run(args.run)
     qrels, judged = _read_qrels(args.qrels)
     problems = check_inputs(
@@ -251,7 +253,13 @@ def main(argv: list[str] | None = None) -> int:
         for p in problems:
             print(f"  {p}")
         return 1
-    per_query = evaluate(run, qrels, metrics=metrics, judged=judged)
+    try:
+        per_query = evaluate(run, qrels, metrics=metrics, judged=judged)
+        means = mean_scores(per_query, metrics=metrics)
+    except ValueError as exc:
+        # 指標名稱打錯，或沒有任何題目算得出該指標（例如 qrels 沒有 2 分條文時的 recall2@k）
+        print(f"無法計算指標：{exc}")
+        return 1
     missing = sorted(set(qrels) - set(run))
 
     print(f"run: {args.run}")
@@ -261,7 +269,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.per_query:
         for qid, s in sorted(per_query.items()):
             print(qid, " ".join(f"{m}={s[m]:.4f}" for m in metrics if m in s))
-    for metric, value in mean_scores(per_query, metrics=metrics).items():
+    for metric, value in means.items():
         print(f"{metric:<9} {value:.4f}")
     return 0
 

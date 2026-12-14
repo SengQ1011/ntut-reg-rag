@@ -269,8 +269,34 @@ def test_judged_at_k_counts_zero_grade_items():
         evaluate(run, {"fake-q3": qrels["fake-q3"]}, metrics=("judged@2",))
 
 
+def test_judged_at_k_counts_missing_hits_as_unjudged():
+    """run 不足 k 筆時分母仍是 k，結果少的 run 不會看起來全部標過。"""
+    judged = {"fake-c#art1", "fake-c#art2"}
+    assert judged_at_k(["fake-c#art1", "fake-c#art2"], judged, 5) == 0.4
+
+
 def test_cli_metrics_option_supports_recall2_and_judged(capsys):
     assert main([*CLI_INPUTS, "--metrics", "recall2@5,judged@5"]) == 0
     out = capsys.readouterr().out
     assert "recall2@5 0.5000" in out
     assert "judged@5" in out
+
+
+def test_cli_reports_metric_no_query_can_score(tmp_path, capsys):
+    """qrels 沒有 2 分條文時 recall2@k 算不出來，印出原因而不是 traceback。"""
+    qrels = tmp_path / "no_grade2.qrels"
+    qrels.write_text("fake-q3 0 fake-c#art1 1\nfake-q3 0 fake-c#art2 0\n", encoding="utf-8")
+    missing = str(tmp_path / "none.jsonl")  # 不檢查 dev set 與 chunks
+    argv = ["--run", str(RUN), "--qrels", str(qrels), "--queries", missing, "--chunks", missing]
+    assert main([*argv, "--metrics", "recall@5,recall2@5"]) == 1
+    assert "無法計算指標" in capsys.readouterr().out
+
+
+def test_cli_reports_unknown_metric(capsys):
+    assert main([*CLI_INPUTS, "--metrics", "recall@5,foo@5"]) == 1
+    assert "無法計算指標" in capsys.readouterr().out
+
+
+def test_cli_rejects_empty_metrics():
+    with pytest.raises(SystemExit):
+        main([*CLI_INPUTS, "--metrics", ","])
