@@ -1,7 +1,7 @@
 """消融實驗：依設定名稱產生 run 檔，給 --qrels 時一併和比較基準 bm25-noexp 比較。
 
 bm25-noexp 是不加問法的版本（#29 的正式版）；現在的正式版 bm25 已含問法
-（問法都沒過期時等同 bm25-exp）。重排變體改和底層 bm25-exp 比較。
+（問法都沒過期時等同 bm25-exp）。重排與向量變體改和 bm25-exp 比較。
 
 用法：
   uv run python scripts/run_ablation.py
@@ -9,9 +9,13 @@ bm25-noexp 是不加問法的版本（#29 的正式版）；現在的正式版 b
   uv run python scripts/run_ablation.py --config bm25-exp --qrels eval/dev.qrels
   uv run --extra rerank python scripts/run_ablation.py --config bm25-exp-rerank \
     --qrels eval/dev.qrels
+  uv run --extra rerank python scripts/run_ablation.py --config dense dense-qwen3 dense-harrier \
+    --qrels eval/dev.qrels
 
 設定名稱見 regrag.retrieval.presets.ABLATION_NAMES 與 RERANK_VARIANTS（bm25-exp-rerank、
-bm25-exp-rerank-rrf，需額外指定且以 bm25-exp 為比較基準）。正式數字要用 dev-v1 的 qrels
+bm25-exp-rerank-rrf，需額外指定且以 bm25-exp 為比較基準）、DENSE_VARIANTS（dense*、
+bm25-exp-dense*-rrf，同樣需額外指定、以 bm25-exp 為比較基準；條文向量快取在 --dense-cache-dir）。
+正式數字要用 dev-v1 的 qrels
 （見 Note/plans/08-retrieval-data.md「消融實驗規則」與 Note/plans/10-rerank.md）。
 """
 
@@ -30,12 +34,15 @@ from regrag.evaluation.run_eval import (
 )
 from regrag.ingest import coverage_problems, load_chunks, load_expansion_records
 from regrag.ingest.expand import PROMPT_VERSION, ExpansionRecord
+from regrag.retrieval.dense import DENSE_MODELS, DenseEncoder, make_dense_encoder
 from regrag.retrieval.presets import (
     ABLATION_NAMES,
     DEFAULT_EXPANSIONS,
+    DENSE_VARIANTS,
     EXPANSION_VARIANTS,
     RERANK_VARIANTS,
     build,
+    dense_variant_model,
     resolve_rerank,
 )
 from regrag.retrieval.rerank import DEFAULT_RERANK_TOP_N, make_cross_encoder_scorer
@@ -44,6 +51,9 @@ from regrag.schemas import Chunk, DevQuery, RetrievalResult
 
 BASELINE = ABLATION_NAMES[0]
 RERANK_BASELINE = "bm25-exp"
+# 要載入模型的變體（重排、向量），都和 RERANK_BASELINE 比較
+MODEL_VARIANTS = frozenset((*RERANK_VARIANTS, *DENSE_VARIANTS))
+DEFAULT_DENSE_CACHE_DIR = Path("index")
 RUN_K = 50
 ABLATION_METRICS = ("recall@5", "recall@10", "recall@20", "recall@50", "mrr@10", "ndcg@10")
 BM25F_CV_GRID = (0.5, 1.0, 2.0)
@@ -80,7 +90,7 @@ def report(results: Mapping[str, PerQuery]) -> str:
         note = "  （樣本內，僅供對照）" if name == "bm25f-exp-full" else ""
         lines.append(name.ljust(16) + " ".join(vals) + note)
     for name, per_query in results.items():
-        ref = RERANK_BASELINE if name in RERANK_VARIANTS else BASELINE
+        ref = RERANK_BASELINE if name in MODEL_VARIANTS else BASELINE
         if name == ref or ref not in results:
             continue
         improved, regressed = compare(results[ref], per_query)
@@ -190,12 +200,12 @@ def main(argv: list[str] | None = None) -> None:
         "--config",
         nargs="+",
         default=list(ABLATION_NAMES),
-        choices=(*ABLATION_NAMES, *RERANK_VARIANTS),
+        choices=(*ABLATION_NAMES, *RERANK_VARIANTS, *DENSE_VARIANTS),
     )
     ap.add_argument(
         "--qrels",
-        help=f"給了就算指標並和比較基準比較（重排變體用 {RERANK_BASELINE}，其他用 {BASELINE}；"
-        "會一併跑基準）",
+        help="給了就算指標並和比較基準比較"
+        f"（重排、向量變體用 {RERANK_BASELINE}，其他用 {BASELINE}；會一併跑基準）",
     )
     ap.add_argument(
         "--bm25f-cv", action="store_true", help="搭配 --qrels 加跑 bm25f-exp 2-fold 權重選擇"
@@ -204,7 +214,14 @@ def main(argv: list[str] | None = None) -> None:
         "--device",
         default="auto",
         choices=("auto", "cpu", "cuda"),
-        help="重排模型執行裝置（僅 RERANK_VARIANTS 使用；auto 需要 CUDA，要用 CPU 重排請指定 cpu）",
+        help="模型執行裝置。重排：auto 需要 CUDA，要用 CPU 重排請指定 cpu；"
+        "向量：auto 沒有 CUDA 時用 CPU",
+    )
+    ap.add_argument(
+        "--dense-cache-dir",
+        type=Path,
+        default=DEFAULT_DENSE_CACHE_DIR,
+        help="條文向量快取資料夾，每個模型一個檔（僅 DENSE_VARIANTS 使用；條文或模型變了會重編）",
     )
     ap.add_argument(
         "--rerank-top-n",
@@ -229,11 +246,11 @@ def main(argv: list[str] | None = None) -> None:
 
     prefixes: list[str] = []
     if qrels is not None:
-        has_rerank = any(name in RERANK_VARIANTS for name in args.config)
-        has_non_rerank = any(name not in RERANK_VARIANTS for name in args.config)
-        if has_non_rerank or args.bm25f_cv:
+        has_model = any(name in MODEL_VARIANTS for name in args.config)
+        has_other = any(name not in MODEL_VARIANTS for name in args.config)
+        if has_other or args.bm25f_cv:
             prefixes.append(BASELINE)
-        if has_rerank:
+        if has_model:
             prefixes.append(RERANK_BASELINE)
     names = list(dict.fromkeys([*prefixes, *args.config]))
     if args.bm25f_cv or any(name in EXPANSION_VARIANTS for name in names):
@@ -244,6 +261,8 @@ def main(argv: list[str] | None = None) -> None:
         if any(name in RERANK_VARIANTS for name in names)
         else None
     )
+    # 同一個模型的設定共用一次載入
+    encoders: dict[str, DenseEncoder] = {}
     results: dict[str, PerQuery] = {}
     for name in names:
         if name in RERANK_VARIANTS:
@@ -253,6 +272,17 @@ def main(argv: list[str] | None = None) -> None:
                 expansions=args.expansions,
                 scorer=shared_scorer,
                 rerank_top_n=args.rerank_top_n,
+            )
+        elif name in DENSE_VARIANTS:
+            model = dense_variant_model(name)
+            if model not in encoders:
+                encoders[model] = make_dense_encoder(DENSE_MODELS[model], device=args.device)
+            retriever = build(
+                name,
+                chunks,
+                expansions=args.expansions,
+                encoder=encoders[model],
+                dense_cache_dir=args.dense_cache_dir,
             )
         else:
             retriever = build(name, chunks, expansions=args.expansions)
