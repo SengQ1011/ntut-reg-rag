@@ -18,7 +18,7 @@ dependencies = [
 rerank = [
     "sentencepiece>=0.2",
     "torch>=2.2",
-    "transformers>=4.40",
+    "transformers>=4.51",
 ]
 
 [dependency-groups]

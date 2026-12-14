@@ -1162,7 +1162,7 @@ requires-dist = [
     { name = "sentencepiece", marker = "extra == 'rerank'", specifier = ">=0.2" },
     { name = "torch", marker = "(sys_platform == 'linux' and extra == 'rerank') or (sys_platform == 'win32' and extra == 'rerank')", specifier = ">=2.2", index = "https://download.pytorch.org/whl/cu126" },
     { name = "torch", marker = "sys_platform != 'linux' and sys_platform != 'win32' and extra == 'rerank'", specifier = ">=2.2" },
-    { name = "transformers", marker = "extra == 'rerank'", specifier = ">=4.40" },
+    { name = "transformers", marker = "extra == 'rerank'", specifier = ">=4.51" },
     { name = "uvicorn", specifier = ">=0.30" },
 ]
 provides-extras = ["rerank"]
