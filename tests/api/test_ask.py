@@ -8,10 +8,14 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
+from regrag import retrieval as retrieval_module
 from regrag.api import app as api_app
 from regrag.api.app import MAX_K, MAX_QUERY_CHARS, REQUEST_ID_HEADER, backend_from_env, create_app
+from regrag.api.request_log import RequestLog
+from regrag.llm import backends
 from regrag.llm.ollama import OllamaContextOverflowError, OllamaError, OllamaUnavailableError
 from regrag.llm.parsing import LLMOutputError
+from regrag.retrieval import rerank
 from regrag.schemas import Answer, RetrievalResult
 
 # make_steps／make_client 是 tests/api/conftest.py 的 fixture（不直接 import conftest）
@@ -232,3 +236,73 @@ def test_ask_logs_applied_programs(
 
     (record,) = read_log()
     assert record["programs"] == programs
+
+
+@pytest.mark.parametrize(
+    ("enabled", "endpoint", "query", "has_hits", "reranked"),
+    [
+        (True, "/ask", "選課", True, True),
+        (True, "/ask/stream", "選課", True, True),
+        (True, "/ask", "選課", False, False),
+        (True, "/ask/stream", "研究生學分", True, False),  # 反問學制
+        (False, "/ask", "選課", True, False),
+    ],
+)
+def test_ask_logs_whether_reranked(
+    monkeypatch: pytest.MonkeyPatch,
+    retrieval: RetrievalResult,
+    empty_retrieval: RetrievalResult,
+    log_dir: Path,
+    read_log,
+    enabled: bool,
+    endpoint: str,
+    query: str,
+    has_hits: bool,
+    reranked: bool,
+) -> None:
+    """走真的 answer_steps，log 要和 scorer 有沒有被呼叫一致。"""
+    calls: list[str] = []
+
+    def scorer(query: str, docs) -> list[float]:
+        calls.append(query)
+        return [0.0] * len(docs)
+
+    class FakeLLM:
+        model = "fake-llm"
+
+        def complete(self, prompt: str) -> str:
+            return '{"answer": "應予輔導。", "citations": [1], "refused": false}'
+
+    result = retrieval if has_hits else empty_retrieval
+    monkeypatch.setattr(retrieval_module, "search", lambda q, k=10: result)
+    monkeypatch.setattr(backends, "make_client", lambda backend: FakeLLM())
+    if enabled:
+        rerank.set_scorer(scorer)
+    app = create_app(static_dir=Path("no-such-dir"), request_log=RequestLog(log_dir))
+
+    assert TestClient(app).post(endpoint, json={"query": query}).status_code == 200
+
+    (record,) = read_log()
+    assert record["reranked"] is reranked
+    assert bool(calls) is reranked
+
+
+def test_bad_rerank_switch_fails_at_startup(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv(rerank.RERANK_ENV, "yes")
+    with pytest.raises(ValueError, match="REGRAG_RERANK"):
+        create_app(static_dir=Path("no-such-dir"))
+
+
+def test_startup_loads_rerank_model(monkeypatch: pytest.MonkeyPatch) -> None:
+    """有開重排時啟動就載入模型，第一個問題不用等。"""
+    loads: list[str] = []
+
+    def loader(*, device: str):
+        loads.append(device)
+        return lambda query, docs: [0.0] * len(docs)
+
+    monkeypatch.setenv(rerank.RERANK_ENV, "1")
+    monkeypatch.setattr(rerank, "cuda_available", lambda: True)
+    monkeypatch.setattr(rerank, "make_cross_encoder_scorer", loader)
+    create_app(static_dir=Path("no-such-dir"))
+    assert loads == ["cuda"]

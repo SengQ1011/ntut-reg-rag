@@ -12,6 +12,7 @@ from regrag import retrieval as retrieval_module
 from regrag.llm import backends
 from regrag.llm.parsing import LLMOutputError
 from regrag.llm.programs import Clarification
+from regrag.retrieval import rerank
 from regrag.schemas import Answer, RetrievalResult
 
 REPLY = '{"answer": "應予輔導。", "citations": [1], "refused": false}'
@@ -295,6 +296,227 @@ def test_graduate_gets_borrowed_article_with_the_one_referring_to_it(
     expected = [refers.chunk_id, leave.chunk_id, own[0].chunk_id]
     assert [h.chunk.chunk_id for h in first.hits] == expected
     assert [h.rank for h in first.hits] == [1, 2, 3]
+
+
+# ---- 重排：篩選學制之後、取前 k 條之前 ----
+
+
+class SpyScorer:
+    """記下送進來的條文；越後面的分數越高，重排有沒有生效看順序就知道。"""
+
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, list[str]]] = []
+
+    def __call__(self, query: str, docs) -> list[float]:
+        self.calls.append((query, list(docs)))
+        return [float(i) for i in range(len(docs))]
+
+
+@pytest.fixture
+def scorer() -> SpyScorer:
+    spy = SpyScorer()
+    rerank.set_scorer(spy)
+    return spy
+
+
+def _variants(base, names, chapter):
+    return [
+        base.model_copy(
+            update={"chunk_id": f"fake-xueze#{n}", "chapter": chapter, "text": f"內容{n}"}
+        )
+        for n in names
+    ]
+
+
+def test_rerank_only_scores_articles_left_after_filtering(
+    patch, fake_chunks, make_retrieval, scorer
+):
+    """其他學制的條文不送進 scorer，篩完第 k 名之後的條文也要重排。"""
+    under = _variants(fake_chunks[0], ["u1", "u2", "u3"], UNDERGRAD)
+    grad = _variants(fake_chunks[0], ["g1", "g2"], GRAD)
+    rec = patch(make_retrieval("學分？", [grad[0], under[0], grad[1], under[1], under[2]]))
+
+    first, last = llm.answer_steps("學分？", k=2, program="大學部")
+
+    assert rec.search_calls == [("學分？", llm.PROGRAM_POOL_K)]
+    ((query, docs),) = scorer.calls
+    assert query == "學分？"
+    assert [d.split()[-1] for d in docs] == ["內容u1", "內容u2", "內容u3"]
+    # RRF：u1、u3 同分時原名次在前，u2 兩邊都第 2 名，分數略低
+    assert [h.chunk_id for h in first.hits] == ["fake-xueze#u1", "fake-xueze#u3"]
+    assert [h.rank for h in first.hits] == [1, 2]
+    assert last.retrieval == first
+
+
+def test_rerank_without_program_uses_bigger_pool(patch, mixed, scorer):
+    rec = patch(mixed)
+    first, _ = llm.answer_steps(mixed.query, k=2)
+    assert rec.search_calls == [(mixed.query, llm.PROGRAM_POOL_K)]
+    assert len(scorer.calls[0][1]) == 4
+    assert [h.chunk_id for h in first.hits] == ["fake-xueze#grad", "fake-xueze#undergrad"]
+
+
+def test_rerank_without_hits_refuses_without_scoring(patch, empty_retrieval, scorer):
+    patch(empty_retrieval)
+    ans = llm.answer(empty_retrieval.query)
+    assert ans.refusal_reason == "no_hits"
+    assert scorer.calls == []
+
+
+def test_rerank_skips_scoring_when_all_hits_filtered_out(
+    patch, fake_chunks, make_retrieval, scorer
+):
+    patch(make_retrieval("學分？", _variants(fake_chunks[0], ["g1"], GRAD)))
+    first, _ = llm.answer_steps("學分？", program="大學部")
+    assert first.hits == []
+    assert scorer.calls == []
+
+
+def test_clarification_does_not_rerank(patch, mixed, scorer):
+    rec = patch(mixed)
+    *_, last = llm.answer_steps("研究生最多修幾學分？", clarify=True)
+    assert isinstance(last, Clarification)
+    assert scorer.calls == []
+    assert rec.search_calls == [("研究生最多修幾學分？", 5)]
+
+
+def test_rerank_switch_on_without_cuda_behaves_like_off(
+    patch, mixed, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setenv(rerank.RERANK_ENV, "1")
+    monkeypatch.setattr(rerank, "cuda_available", lambda: False)
+    rec = patch(mixed)
+    first, _ = llm.answer_steps(mixed.query, k=3)
+    assert first == mixed
+    assert rec.search_calls == [(mixed.query, 3)]
+
+
+@pytest.mark.parametrize(
+    ("program", "referrer", "part"),
+    [
+        ("研究所", "art70", GRAD),
+        ("碩士在職專班", "art84", "第五篇 進修部研究所碩士在職專班"),
+    ],
+)
+@pytest.mark.parametrize("query", ["最多可以休學幾年？", "研究生最多可以休學幾年？"])
+def test_borrowed_articles_stay_first_after_rerank(
+    fake_chunks,
+    make_retrieval,
+    monkeypatch: pytest.MonkeyPatch,
+    scorer,
+    query: str,
+    program: str,
+    referrer: str,
+    part: str,
+):
+    """先重排再補「比照」：兩條都在最前面，剩下的位置照重排後的順序；只打分一次。"""
+
+    def chunk(name: str, chapter: str):
+        chunk_id = f"ntut-academic-regulations#{name}"
+        return fake_chunks[0].model_copy(update={"chunk_id": chunk_id, "chapter": chapter})
+
+    own = [chunk(f"own{i}", part) for i in range(1, 5)]
+    leave, refers = chunk("art37", UNDERGRAD), chunk(referrer, part)
+    pool = make_retrieval(query, [own[0], leave, own[1], own[2], refers, own[3]])
+    monkeypatch.setattr(retrieval_module, "search", lambda q, k=10: pool)
+    monkeypatch.setattr(backends, "make_client", lambda backend: FakeLLM())
+
+    first, _ = llm.answer_steps(query, k=4, program=program)
+
+    # own1、own4 的 RRF 同分（名次 1+6），原名次在前
+    expected = [refers, leave, own[0], own[3]]
+    assert [h.chunk_id for h in first.hits] == [c.chunk_id for c in expected]
+    assert [h.rank for h in first.hits] == [1, 2, 3, 4]
+    assert len(scorer.calls) == 1
+    # 補進來的條文原本帶 BM25 分數，其餘是 RRF 分數；整份分數仍要隨 rank 遞減
+    scores = [h.score for h in first.hits]
+    assert scores == sorted(scores, reverse=True)
+    assert scores[1] > scores[2]
+
+
+@pytest.mark.parametrize("reranking", [True, False])
+def test_borrowed_article_lifted_by_rerank_brings_its_referrer(
+    fake_chunks, make_retrieval, monkeypatch: pytest.MonkeyPatch, reranking: bool
+):
+    """被比照的條文靠重排才進前 k 條時，也要和「比照」那條一起排到最前面。"""
+
+    def chunk(name: str, chapter: str):
+        chunk_id = f"ntut-academic-regulations#{name}"
+        return fake_chunks[0].model_copy(update={"chunk_id": chunk_id, "chapter": chapter})
+
+    own = [chunk(f"own{i}", GRAD) for i in range(1, 5)]
+    leave, refers = chunk("art37", UNDERGRAD), chunk("art70", GRAD)
+    pool = make_retrieval("可以休學幾年？", [*own[:3], refers, own[3], leave])
+    monkeypatch.setattr(retrieval_module, "search", lambda q, k=10: pool)
+    monkeypatch.setattr(backends, "make_client", lambda backend: FakeLLM())
+    if reranking:
+        rerank.set_scorer(SpyScorer())
+
+    first, _ = llm.answer_steps("可以休學幾年？", k=3, program="研究所")
+
+    expected = [refers, leave, own[0]] if reranking else own[:3]
+    assert [h.chunk_id for h in first.hits] == [c.chunk_id for c in expected]
+
+
+def test_on_rerank_reports_once_per_scoring(patch, mixed, scorer):
+    patch(mixed)
+    reports: list[str] = []
+    steps = llm.answer_steps(mixed.query, on_rerank=lambda: reports.append("reranked"))
+    next(steps)
+    assert reports == ["reranked"]
+    assert len(scorer.calls) == 1
+
+
+def test_on_rerank_stays_silent_for_clarification(patch, mixed, scorer):
+    """反問前就斷線時 log 只看得到檢索結果，所以不能從結果推斷有沒有重排。"""
+    patch(mixed)
+    reports: list[str] = []
+    steps = llm.answer_steps(
+        "研究生最多修幾學分？", clarify=True, on_rerank=lambda: reports.append("reranked")
+    )
+    assert next(steps).hits
+    assert reports == []
+
+
+def test_on_rerank_stays_silent_when_only_borrowed_articles_remain(
+    fake_chunks, make_retrieval, monkeypatch: pytest.MonkeyPatch, scorer
+):
+    """篩完沒有條文可重排，結果只有補回的「比照」條文。"""
+    leave = fake_chunks[0].model_copy(
+        update={"chunk_id": "ntut-academic-regulations#art37", "chapter": UNDERGRAD}
+    )
+    query = "研究生可以休學幾年？"
+    results = {
+        f"研究所 {query}": make_retrieval(query, _variants(fake_chunks[0], ["u1"], UNDERGRAD)),
+        query: make_retrieval(query, [leave]),
+    }
+    monkeypatch.setattr(retrieval_module, "search", lambda q, k=10: results[q])
+    monkeypatch.setattr(backends, "make_client", lambda backend: FakeLLM())
+    reports: list[str] = []
+
+    first, _ = llm.answer_steps(
+        query, program="研究所", on_rerank=lambda: reports.append("reranked")
+    )
+
+    assert [h.chunk_id for h in first.hits] == [leave.chunk_id]
+    assert scorer.calls == []
+    assert reports == []
+
+
+def test_rerank_failure_answers_in_original_order(patch, mixed):
+    """打分失敗時照原順序回答，也不回報重排。"""
+
+    def broken(query, docs):
+        raise RuntimeError("CUDA out of memory")
+
+    rerank.set_scorer(broken)
+    patch(mixed)
+    reports: list[str] = []
+
+    first, _ = llm.answer_steps(mixed.query, k=3, on_rerank=lambda: reports.append("reranked"))
+
+    assert first.hits == mixed.hits[:3]
+    assert reports == []
 
 
 def test_answer_steps_appends_uncollected_reference_notice(

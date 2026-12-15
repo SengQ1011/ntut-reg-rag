@@ -160,3 +160,92 @@ def test_select_two_fold_uses_opposite_fold_and_prefers_default_on_tie():
     }
     _, (t_odd, t_even, t_all) = run_ablation.select_two_fold(tied, ["dev-001", "dev-002"])
     assert (t_odd, t_even, t_all) == ((1.0, 1.0), (1.0, 1.0), (1.0, 1.0))
+
+
+def test_report_compares_rerank_against_bm25_exp():
+    def _row(r5: float) -> dict[str, float]:
+        return {
+            "recall@5": r5,
+            "recall@10": r5,
+            "recall@20": r5,
+            "recall@50": r5,
+            "mrr@10": r5,
+            "ndcg@10": r5,
+        }
+
+    results = {
+        "bm25": {"dev-001": _row(0.0)},
+        "bm25-exp": {"dev-001": _row(1.0)},
+        "bm25-exp-rerank": {"dev-001": _row(0.5)},
+    }
+    text = run_ablation.report(results)
+    assert "bm25-exp-rerank 相對 bm25-exp（recall@5）" in text
+    assert "退步 1：dev-001" in text
+
+
+def test_rerank_config_without_cuda_refuses_to_write_mislabeled_run(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(presets, "cuda_available", lambda: False)
+    with pytest.raises(SystemExit):
+        run_ablation.main(_args(tmp_path, "--config", "bm25-exp-rerank-rrf"))
+    assert "--device cpu" in capsys.readouterr().err
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_rerank_config_with_explicit_cpu_still_reranks(tmp_path, monkeypatch):
+    devices: list[str] = []
+
+    def fake_scorer(*, device: str):
+        devices.append(device)
+        return lambda query, docs: [0.0] * len(docs)
+
+    monkeypatch.setattr(presets, "cuda_available", lambda: False)
+    monkeypatch.setattr(run_ablation, "make_cross_encoder_scorer", fake_scorer)
+    run_ablation.main(_args(tmp_path, "--config", "bm25-exp-rerank-rrf", "--device", "cpu"))
+    assert devices == ["cpu"]
+    assert [p.name for p in tmp_path.iterdir()] == ["bm25-exp-rerank-rrf.trec"]
+
+
+def test_report_compares_dense_variants_against_bm25_exp():
+    row = dict.fromkeys(run_ablation.ABLATION_METRICS, 1.0)
+    worse = dict.fromkeys(run_ablation.ABLATION_METRICS, 0.0)
+    results = {
+        "bm25-noexp": {"dev-001": worse},
+        "bm25-exp": {"dev-001": row},
+        "dense": {"dev-001": worse},
+        "bm25-exp-dense-rrf": {"dev-001": row},
+    }
+    text = run_ablation.report(results)
+    assert "dense 相對 bm25-exp（recall@5）" in text
+    assert "bm25-exp-dense-rrf 相對 bm25-exp（recall@5）" in text
+
+
+def test_dense_configs_share_one_encoder_and_write_runs(tmp_path, monkeypatch):
+    devices: list[str] = []
+
+    def fake_encoder_factory(spec, *, device: str):
+        devices.append(f"{spec.key}:{device}")
+        return lambda texts: [[float(t.count("成績")), float(t.count("選"))] for t in texts]
+
+    monkeypatch.setattr(run_ablation, "make_dense_encoder", fake_encoder_factory)
+    cache = tmp_path / "cache"
+    out = tmp_path / "runs"
+    run_ablation.main(
+        [
+            *_args(out, "--config", "dense", "bm25-exp-dense-rrf", "dense-qwen3"),
+            "--qrels",
+            str(FIX / "dev.qrels"),
+            "--dense-cache-dir",
+            str(cache),
+        ]  # fmt: skip
+    )
+    # 同一個模型的設定共用一次載入，不同模型各載一次
+    assert devices == ["bge-m3:auto", "qwen3:auto"]
+    assert sorted(p.name for p in cache.iterdir()) == ["dense-bge-m3.npz", "dense-qwen3.npz"]
+    names = sorted(p.name for p in out.iterdir())
+    assert names == [
+        "bm25-exp-dense-rrf.trec",
+        "bm25-exp.trec",
+        "dense-qwen3.trec",
+        "dense.trec",
+    ]
+    assert "dev-001" in load_run(out / "dense.trec")

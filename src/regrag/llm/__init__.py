@@ -2,7 +2,7 @@
 
 import os
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from functools import lru_cache
 
 from regrag import ingest, retrieval
@@ -22,7 +22,7 @@ from regrag.schemas import Answer, RetrievalResult
 
 Step = RetrievalResult | Answer | Clarification
 
-# 照學制篩選時先多抓這麼多條再篩，篩完才夠 k 條
+# 照學制篩選或重排時先多抓這麼多條，篩完才夠 k 條
 PROGRAM_POOL_K = 50
 
 
@@ -43,6 +43,7 @@ def answer_steps(
     program: ProgramChoice | None = None,
     clarify: bool = False,
     default_program: ProgramChoice | None = None,
+    on_rerank: Callable[[], None] | None = None,
 ) -> Iterator[Step]:
     """和 answer() 同一套流程，但分兩步交出：先 RetrievalResult，再 Answer 或 Clarification。
 
@@ -56,22 +57,43 @@ def answer_steps(
     Clarification（不呼叫 LLM）。預設 False，answer() 的行為和以前一樣。
     篩學制時只留該學制和不分學制的條文，優先順序見 programs.plan_for。
     研究所、碩專另外補上學則寫「比照」大學部的條文。
+    retrieval.rerank_enabled() 為 True 時，篩完學制先重排再取前 k 條，最後才補「比照」的條文。
+    on_rerank：這題真的重排過才呼叫一次，在交出 RetrievalResult 之前；給 request log 用。
     """
     started_at = time.perf_counter()
     if k < 1:
         raise ValueError(f"k 必須 >= 1，收到 {k}")
     client = backends.make_client(backend)
     plan = plan_for(query, program, clarify, default_program)
+    # 反問學制時不會呼叫 LLM，不用重排
+    reranking = plan.ask is None and retrieval.rerank_enabled()
+    # 模型載入或打分失敗時 rerank_result 會照原順序回傳，所以另外記這題有沒有真的重排
+    reranked = False
+
+    def mark_reranked() -> None:
+        nonlocal reranked
+        reranked = True
+        if on_rerank is not None:
+            on_rerank()
+
+    def rerank(candidates: RetrievalResult) -> RetrievalResult:
+        return retrieval.rerank_result(candidates, k, on_rerank=mark_reranked)
+
     if plan.filter is None:
-        result = retrieval.search(plan.search_query, k=k)
+        if reranking:
+            result = rerank(retrieval.search(plan.search_query, k=max(k, PROGRAM_POOL_K)))
+        else:
+            result = retrieval.search(plan.search_query, k=k)
     else:
         pool = retrieval.search(plan.search_query, k=max(k, PROGRAM_POOL_K))
+        if reranking:
+            result = rerank(keep_programs(pool, plan.filter))
+        else:
+            result = keep_programs(pool, plan.filter, k)
         if borrows(plan.filter):
             same = plan.search_query == query
             plain = pool if same else retrieval.search(query, k=max(k, PROGRAM_POOL_K))
-            result = add_borrowed(pool, plain, plan.filter, k)
-        else:
-            result = keep_programs(pool, plan.filter, k)
+            result = add_borrowed(result, pool, plain, plan.filter, k, reranked=reranked)
     yield result
     if plan.ask is not None:
         yield Clarification(tuple(ordered(plan.ask)))

@@ -8,9 +8,17 @@ dependencies = [
     "anyio>=4",
     "fastapi>=0.165.0",
     "google-genai>=3.6.1",
+    "numpy>=2",
     "pydantic>=2.7",
     "pypdf>=7.2.0",
     "uvicorn>=0.30",
+]
+
+[project.optional-dependencies]
+rerank = [
+    "sentencepiece>=0.2",
+    "torch>=2.2",
+    "transformers>=4.51",
 ]
 
 [dependency-groups]
@@ -37,3 +45,13 @@ select = ["E", "F", "I", "UP", "B"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+[[tool.uv.index]]
+name = "pytorch-cu126"
+url = "https://download.pytorch.org/whl/cu126"
+explicit = true
+
+[tool.uv.sources]
+torch = [
+    { index = "pytorch-cu126", marker = "sys_platform == 'win32' or sys_platform == 'linux'" },
+]
